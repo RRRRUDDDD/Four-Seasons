@@ -101,7 +101,7 @@ export function makeEnding(scene, uniforms, rand, { groundY, camera }) {
         float fall = 2.2 + .6 * aSeed.z;
         float age = uTime - aInfo.z;
         float u = clamp(age / fall, 0., 1.);
-        bool isPermanentLove = (uPermanent > 0.5) && (kind < 0.5);
+        bool isPermanentLove = (uPermanent > 0.5) && (kind < 1.5);
 
         float phase = mod(atan(position.z, position.x) + 6.2831853, 6.2831853) / 6.2831853;
         vec4 arr = uStart + phase * uPeriods;
