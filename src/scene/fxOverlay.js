@@ -1,0 +1,741 @@
+import { clamp01, roundRect, smooth } from "../engine/util.js";
+import { TAU, getSeasonName } from "./constants.js";
+
+function drawHeartShape(ctx, x, y, s) {
+  ctx.beginPath();
+  ctx.moveTo(x, y + s * 0.35);
+  ctx.bezierCurveTo(x - s * 0.85, y - s * 0.25, x - s * 0.55, y - s * 0.95, x, y - s * 0.35);
+  ctx.bezierCurveTo(x + s * 0.55, y - s * 0.95, x + s * 0.85, y - s * 0.25, x, y + s * 0.35);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function drawStarShape(ctx, x, y, r) {
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4;
+    const rad = i % 2 === 0 ? r : r * 0.32;
+    const px = x + Math.cos(a) * rad;
+    const py = y + Math.sin(a) * rad;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+}
+
+export function createFXOverlay({ project3D, getCatWorldPos, getGustBoost }) {
+  const fxHearts = [];
+  const fxBubbles = [];
+  const fxSeasonal = [];
+  const fxMeteors = [];
+  const fxLanterns = [];
+  const fxRipples = [];
+  const voidDust = Array.from({ length: 28 }, (_, i) => ({
+    x: (Math.sin(i * 12.9898) * 43758.5453) % 1,
+    y: (Math.sin(i * 78.233) * 19341.123) % 1,
+    size: 1.1 + (i % 4) * 0.55,
+    speed: 0.012 + (i % 5) * 0.004,
+    phase: i * 1.37
+  })).map((d) => ({
+    ...d,
+    x: Math.abs(d.x),
+    y: Math.abs(d.y)
+  }));
+
+  function addRipple(x, y, z, color = "rgba(255,228,162,1)", maxR = 46) {
+    fxRipples.push({ x, y, z, color, maxR, age: 0, maxAge: 0.72 });
+    if (fxRipples.length > 24) fxRipples.shift();
+  }
+
+  function hitTestLantern(px, py, W, H) {
+    const hitR = Math.max(28, Math.min(W, H) * 0.042);
+    for (let i = fxLanterns.length - 1; i >= 0; i--) {
+      const L = fxLanterns[i];
+      const scr = project3D(L.x, L.y, L.z, W, H);
+      if (!scr) continue;
+      if (Math.hypot(scr.x - px, scr.y - py) < hitR) return i;
+    }
+    return -1;
+  }
+
+  function tapLantern(idx) {
+    const L = fxLanterns[idx];
+    if (!L) return null;
+    L.boost = 1.0;
+    L.vy = Math.min(0.95, L.vy + 0.22);
+    addHearts(L.x, L.y + 0.2, L.z, 5, "warm");
+    addRipple(L.x, L.y, L.z, "rgba(255,212,126,1)", 42);
+    return L.text || "星愿灯";
+  }
+
+  function addBubble(catIdx, text, dur = 2.0) {
+    for (let i = fxBubbles.length - 1; i >= 0; i--) {
+      if (fxBubbles[i].catIdx === catIdx) fxBubbles.splice(i, 1);
+    }
+    fxBubbles.push({ catIdx, text, age: 0, maxAge: dur, white: catIdx === 0 });
+  }
+
+  function addHearts(x, y, z, count = 6, palette = "warm") {
+    const cols =
+      palette === "blue"
+        ? ["#a9d4ff", "#ffe1a6", "#ff9db7", "#ffffff"]
+        : ["#ff8da8", "#ffd990", "#ffb4c6", "#fff1cc"];
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * TAU;
+      const spd = 0.25 + Math.random() * 0.55;
+      fxHearts.push({
+        x: x + (Math.random() - 0.5) * 0.32,
+        y: y + Math.random() * 0.25,
+        z: z + (Math.random() - 0.5) * 0.32,
+        vx: Math.cos(a) * spd,
+        vy: 0.75 + Math.random() * 0.85,
+        vz: Math.sin(a) * spd,
+        size: 7 + Math.random() * 7,
+        color: cols[i % cols.length],
+        kind: Math.random() < 0.72 ? "heart" : "star",
+        age: 0,
+        maxAge: 1.2 + Math.random() * 0.7,
+        phase: Math.random() * TAU
+      });
+    }
+  }
+
+  function spawnSeasonal(x, y, z, count = 20, spread = 0.9, t = 0, opts = {}) {
+    const s = getSeasonName(t);
+    const kind = opts.kind || (s === "spring" ? "petal" : s === "summer" ? "firefly" : s === "autumn" ? "leaf" : "snow");
+    const lifeScale = opts.lifeScale ?? 1;
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * TAU;
+      const r = Math.random() * spread;
+      const vx = kind === "leaf" ? 0.9 + Math.random() * 1.4 : Math.cos(a) * (0.25 + Math.random() * 0.65);
+      const vz = kind === "leaf" ? 0.3 + Math.random() * 0.8 : Math.sin(a) * (0.25 + Math.random() * 0.65);
+      const vy =
+        kind === "firefly"
+          ? 0.35 + Math.random() * 0.6
+          : kind === "snow"
+            ? -0.25 - Math.random() * 0.35
+            : 0.15 + Math.random() * 0.55;
+      fxSeasonal.push({
+        x: x + Math.cos(a) * r,
+        y: y + Math.random() * 0.6,
+        z: z + Math.sin(a) * r,
+        vx,
+        vy,
+        vz,
+        kind,
+        size: kind === "firefly" ? 3.5 + Math.random() * 3.5 : 4.5 + Math.random() * 5,
+        rot: Math.random() * TAU,
+        vrot: (Math.random() - 0.5) * 5,
+        hue: Math.random(),
+        age: 0,
+        maxAge: (2.0 + Math.random() * 1.8) * lifeScale,
+        phase: Math.random() * TAU
+      });
+    }
+    if (fxSeasonal.length > 260) fxSeasonal.splice(0, fxSeasonal.length - 260);
+  }
+
+  function spawnMeteor(uvX, uvY) {
+    const sx = typeof uvX === "number" ? clamp01(uvX) : 0.58 + Math.random() * 0.36;
+    const sy = typeof uvY === "number" ? clamp01(Math.max(0.55, uvY)) : 0.72 + Math.random() * 0.23;
+    const angleRad = ((16 + Math.random() * 14) * Math.PI) / 180;
+    const len = 0.34 + Math.random() * 0.24;
+    const warm = Math.random() < 0.62;
+    fxMeteors.push({
+      sx,
+      sy,
+      dx: -Math.cos(angleRad) * len,
+      dy: -Math.sin(angleRad) * len * 1.15,
+      age: 0,
+      dur: 0.85 + Math.random() * 0.45,
+      warm,
+      sparks: []
+    });
+  }
+
+  function launchLantern(text) {
+    const a = (Math.random() - 0.5) * 1.8;
+    const r = 1.6 + Math.random() * 1.8;
+    const x = Math.sin(a) * r;
+    const z = Math.cos(a) * r * 0.65;
+    fxLanterns.push({
+      x,
+      y: 0.45,
+      z,
+      vx: (Math.random() - 0.5) * 0.14,
+      vy: 0.48 + Math.random() * 0.16,
+      vz: -0.18 - Math.random() * 0.14,
+      text: (text || "").trim().slice(0, 18),
+      age: 0,
+      maxAge: 13.5,
+      phase: Math.random() * TAU
+    });
+    addBubble(Math.random() < 0.5 ? 0 : 1, "许愿啦 ✨", 2.0);
+    if (fxLanterns.length > 14) fxLanterns.shift();
+  }
+
+  function draw(
+    ctx,
+    W,
+    H,
+    t,
+    animT,
+    dt,
+    { activeLure, onExpireLure, wandTrail, hoveredCatIdx = -1, introVisual = null }
+  ) {
+    const stepDt = Math.min(0.06, Math.max(0.001, dt));
+    const uiScale = Math.max(0.75, H / 1080);
+    const gustBoost = getGustBoost();
+
+    // -1. 开场动画专属光影（虚无孤影 / 小白暖光 / 世界苏醒光波 / 四季回春微光）
+    if (introVisual) {
+      const { voidAura = 0, blackPos, whitePortal = 0, whitePortalPos, whiteGlow = 0, whitePos, bloomWave = 0, bloomPos, springFlash = 0 } = introVisual;
+
+      if (voidAura > 0.01) {
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        if (blackPos) {
+          const bScr = project3D(blackPos[0], blackPos[1], blackPos[2], W, H);
+          if (bScr) {
+            const rx = 155 * uiScale;
+            const ry = 46 * uiScale;
+            ctx.save();
+            ctx.translate(bScr.x, bScr.y + 10 * uiScale);
+            ctx.scale(1, ry / rx);
+            const g = ctx.createRadialGradient(0, 0, rx * 0.05, 0, 0, rx);
+            g.addColorStop(0, `rgba(116,162,255,${0.18 * voidAura})`);
+            g.addColorStop(0.5, `rgba(68,108,195,${0.08 * voidAura})`);
+            g.addColorStop(1, "rgba(0,0,0,0)");
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.arc(0, 0, rx, 0, TAU);
+            ctx.fill();
+            ctx.restore();
+          }
+        }
+        for (const d of voidDust) {
+          const px = ((d.x + Math.sin(animT * 0.22 + d.phase) * 0.03) % 1) * W;
+          const py = (((d.y - animT * d.speed) % 1) + 1) % 1 * H;
+          const tw = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(animT * 1.4 + d.phase));
+          ctx.fillStyle = `rgba(156,192,255,${0.22 * voidAura * tw})`;
+          ctx.beginPath();
+          ctx.arc(px, py, d.size * uiScale, 0, TAU);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      if (whitePortal > 0.01 && whitePortalPos) {
+        const pScr = project3D(whitePortalPos[0], whitePortalPos[1], whitePortalPos[2], W, H);
+        if (pScr) {
+          ctx.save();
+          ctx.globalCompositeOperation = "lighter";
+          const pulse = 1 + 0.08 * Math.sin(animT * 5.2);
+          const rad = 148 * uiScale * (0.45 + 0.55 * whitePortal) * pulse;
+          const rg = ctx.createRadialGradient(pScr.x, pScr.y, 0, pScr.x, pScr.y, rad);
+          rg.addColorStop(0, `rgba(255,252,238,${0.82 * whitePortal})`);
+          rg.addColorStop(0.28, `rgba(255,222,158,${0.48 * whitePortal})`);
+          rg.addColorStop(0.62, `rgba(255,176,128,${0.16 * whitePortal})`);
+          rg.addColorStop(1, "rgba(0,0,0,0)");
+          ctx.fillStyle = rg;
+          ctx.beginPath();
+          ctx.arc(pScr.x, pScr.y, rad, 0, TAU);
+          ctx.fill();
+
+          // 柔和垂直光柱
+          const beamW = 54 * uiScale * whitePortal;
+          const beamH = 290 * uiScale;
+          const bg = ctx.createLinearGradient(pScr.x, pScr.y - beamH, pScr.x, pScr.y + 42 * uiScale);
+          bg.addColorStop(0, "rgba(255,232,184,0)");
+          bg.addColorStop(0.55, `rgba(255,226,170,${0.14 * whitePortal})`);
+          bg.addColorStop(1, "rgba(255,214,152,0)");
+          ctx.fillStyle = bg;
+          ctx.fillRect(pScr.x - beamW, pScr.y - beamH, beamW * 2, beamH + 42 * uiScale);
+          ctx.restore();
+        }
+      }
+
+      if (whiteGlow > 0.01 && whitePos) {
+        const wScr = project3D(whitePos[0], whitePos[1] + 0.35, whitePos[2], W, H);
+        if (wScr) {
+          ctx.save();
+          ctx.globalCompositeOperation = "lighter";
+          const rad = 96 * uiScale * (0.85 + 0.15 * Math.sin(animT * 4.5));
+          const rg = ctx.createRadialGradient(wScr.x, wScr.y, 0, wScr.x, wScr.y, rad);
+          rg.addColorStop(0, `rgba(255,244,212,${0.32 * whiteGlow})`);
+          rg.addColorStop(0.45, `rgba(255,204,132,${0.14 * whiteGlow})`);
+          rg.addColorStop(1, "rgba(0,0,0,0)");
+          ctx.fillStyle = rg;
+          ctx.beginPath();
+          ctx.arc(wScr.x, wScr.y, rad, 0, TAU);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      if (bloomWave > 0.005 && bloomWave < 0.995 && bloomPos) {
+        const bScr = project3D(bloomPos[0], bloomPos[1], bloomPos[2], W, H);
+        if (bScr) {
+          const ease = 1 - Math.pow(1 - bloomWave, 3);
+          const fade = Math.sin(bloomWave * Math.PI);
+          const maxDim = Math.max(W, H);
+          const rRing = (24 + ease * maxDim * 0.72);
+          ctx.save();
+          ctx.globalCompositeOperation = "lighter";
+          const cg = ctx.createRadialGradient(bScr.x, bScr.y, 0, bScr.x, bScr.y, rRing * 0.85);
+          cg.addColorStop(0, `rgba(255,248,224,${0.44 * (1 - bloomWave)})`);
+          cg.addColorStop(0.35, `rgba(255,210,136,${0.2 * fade})`);
+          cg.addColorStop(1, "rgba(0,0,0,0)");
+          ctx.fillStyle = cg;
+          ctx.beginPath();
+          ctx.arc(bScr.x, bScr.y, rRing * 0.85, 0, TAU);
+          ctx.fill();
+
+          ctx.strokeStyle = `rgba(255,232,172,${0.62 * fade})`;
+          ctx.lineWidth = (4.5 * (1 - ease) + 1.2) * uiScale;
+          ctx.beginPath();
+          ctx.ellipse(bScr.x, bScr.y, rRing, rRing * 0.52, 0, 0, TAU);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      if (springFlash > 0.005) {
+        const hScr = project3D(0, 0.3, 0, W, H) || { x: W * 0.5, y: H * 0.5 };
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        const rMax = Math.max(W, H) * 0.68;
+        const sg = ctx.createRadialGradient(hScr.x, hScr.y, 0, hScr.x, hScr.y, rMax);
+        sg.addColorStop(0, `rgba(255,244,208,${0.22 * springFlash})`);
+        sg.addColorStop(0.42, `rgba(255,214,142,${0.09 * springFlash})`);
+        sg.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = sg;
+        ctx.fillRect(0, 0, W, H);
+        ctx.restore();
+      }
+    }
+
+    // 0. 悬停小猫柔和光晕 + 触控涟漪
+    if (hoveredCatIdx >= 0) {
+      const [cx, cy, cz] = getCatWorldPos(hoveredCatIdx);
+      const scr = project3D(cx, cy + 0.42, cz, W, H);
+      if (scr) {
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        const pulse = 1 + 0.08 * Math.sin(animT * 6);
+        const rad = 46 * uiScale * pulse;
+        const rg = ctx.createRadialGradient(scr.x, scr.y, rad * 0.15, scr.x, scr.y, rad);
+        rg.addColorStop(0, hoveredCatIdx === 0 ? "rgba(255,224,166,0.22)" : "rgba(156,204,255,0.24)");
+        rg.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = rg;
+        ctx.beginPath();
+        ctx.arc(scr.x, scr.y, rad, 0, TAU);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    for (let i = fxRipples.length - 1; i >= 0; i--) {
+      const rp = fxRipples[i];
+      rp.age += stepDt;
+      if (rp.age >= rp.maxAge) {
+        fxRipples.splice(i, 1);
+        continue;
+      }
+      const scr = project3D(rp.x, rp.y, rp.z, W, H);
+      if (!scr) continue;
+      const u = rp.age / rp.maxAge;
+      const ease = 1 - (1 - u) * (1 - u);
+      const rad = (8 + rp.maxR * ease) * uiScale;
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.globalAlpha = (1 - u) * 0.72;
+      ctx.strokeStyle = rp.color;
+      ctx.lineWidth = (2.2 * (1 - u) + 0.6) * uiScale;
+      ctx.beginPath();
+      ctx.ellipse(scr.x, scr.y, rad, rad * 0.56, 0, 0, TAU);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 1. 许愿流星（屏幕空间）
+    for (let i = fxMeteors.length - 1; i >= 0; i--) {
+      const m = fxMeteors[i];
+      m.age += stepDt;
+      const p = m.age / m.dur;
+      if (p > 1.85) {
+        fxMeteors.splice(i, 1);
+        continue;
+      }
+      const headP = Math.min(1, p);
+      const hx = (m.sx + m.dx * headP) * W;
+      const hy = (1 - (m.sy + m.dy * headP - 0.03 * headP * headP)) * H;
+      if (p <= 1.05 && Math.random() < 0.85) {
+        m.sparks.push({
+          x: hx + (Math.random() - 0.5) * 4 * uiScale,
+          y: hy + (Math.random() - 0.5) * 4 * uiScale,
+          vx: (-m.dx * 16 + (Math.random() - 0.5) * 18) * uiScale,
+          vy: (18 + Math.random() * 26) * uiScale,
+          age: 0,
+          maxAge: 0.55 + Math.random() * 0.5,
+          size: (1.5 + Math.random() * 2.2) * uiScale
+        });
+      }
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      if (p <= 1.15) {
+        const tailP = Math.max(0, headP - 0.32);
+        const tx = (m.sx + m.dx * tailP) * W;
+        const ty = (1 - (m.sy + m.dy * tailP - 0.03 * tailP * tailP)) * H;
+        const fade = smooth(p / 0.08) * (1 - smooth((p - 0.82) / 0.33));
+        const grad = ctx.createLinearGradient(tx, ty, hx, hy);
+        grad.addColorStop(0, "rgba(255,220,180,0)");
+        grad.addColorStop(
+          0.65,
+          m.warm ? `rgba(255,155,180,${0.48 * fade})` : `rgba(170,210,255,${0.48 * fade})`
+        );
+        grad.addColorStop(1, `rgba(255,250,240,${0.95 * fade})`);
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = 3.2 * uiScale;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(tx, ty);
+        ctx.lineTo(hx, hy);
+        ctx.stroke();
+
+        const rg = ctx.createRadialGradient(hx, hy, 0, hx, hy, 18 * uiScale);
+        rg.addColorStop(0, `rgba(255,255,255,${0.95 * fade})`);
+        rg.addColorStop(
+          0.35,
+          m.warm ? `rgba(255,175,195,${0.55 * fade})` : `rgba(175,215,255,${0.55 * fade})`
+        );
+        rg.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = rg;
+        ctx.beginPath();
+        ctx.arc(hx, hy, 18 * uiScale, 0, TAU);
+        ctx.fill();
+      }
+      for (let j = m.sparks.length - 1; j >= 0; j--) {
+        const sp = m.sparks[j];
+        sp.age += stepDt;
+        if (sp.age >= sp.maxAge) {
+          m.sparks.splice(j, 1);
+          continue;
+        }
+        sp.x += sp.vx * stepDt;
+        sp.y += sp.vy * stepDt;
+        const al = (1 - sp.age / sp.maxAge) * (0.65 + 0.35 * Math.sin(animT * 24 + j));
+        ctx.fillStyle = m.warm ? `rgba(255,205,215,${al})` : `rgba(215,232,255,${al})`;
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, sp.size, 0, TAU);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // 2. 季节互动微粒（落樱 / 萤火虫 / 秋叶 / 雪晶）
+    const curSeason = getSeasonName(t);
+    const activeKind =
+      curSeason === "spring"
+        ? "petal"
+        : curSeason === "summer"
+          ? "firefly"
+          : curSeason === "autumn"
+            ? "leaf"
+            : "snow";
+    const isThawingSpring = Boolean(introVisual && introVisual.springFlash > 0.01);
+    for (let i = fxSeasonal.length - 1; i >= 0; i--) {
+      const p = fxSeasonal[i];
+      const matchesSeason = isThawingSpring ? p.kind === "petal" : p.kind === activeKind;
+      const ageSpeed = matchesSeason ? 1 : introVisual ? 2.85 : 1.75;
+      p.age += stepDt * ageSpeed;
+      if (p.age >= p.maxAge) {
+        fxSeasonal.splice(i, 1);
+        continue;
+      }
+      const u = p.age / p.maxAge;
+      const breeze = 1 + gustBoost * 1.3;
+      if (p.kind === "firefly") {
+        p.x += (p.vx * 0.4 + Math.sin(animT * 2.4 + p.phase) * 0.45) * stepDt;
+        p.y += (p.vy + Math.cos(animT * 1.9 + p.phase) * 0.22) * stepDt;
+        p.z += (p.vz * 0.4 + Math.cos(animT * 2.1 + p.phase) * 0.45) * stepDt;
+      } else {
+        p.x += (p.vx * breeze + Math.sin(animT * 3 + p.phase) * 0.35) * stepDt;
+        p.y += (p.vy - (p.kind === "snow" ? 0.12 : 0.38) * u) * stepDt;
+        p.z += (p.vz * breeze + Math.cos(animT * 2.6 + p.phase) * 0.28) * stepDt;
+        if (p.y < 0.18) {
+          p.y = 0.18;
+          p.vx *= 0.85;
+          p.vz *= 0.85;
+        }
+      }
+      p.rot += p.vrot * stepDt;
+      const scr = project3D(p.x, p.y, p.z, W, H);
+      if (!scr) continue;
+      const al = smooth(u / 0.12) * (1 - smooth((u - 0.65) / 0.35));
+      const sz = p.size * uiScale;
+      ctx.save();
+      ctx.translate(scr.x, scr.y);
+      if (p.kind === "firefly") {
+        ctx.globalCompositeOperation = "lighter";
+        const glow = al * (0.55 + 0.45 * Math.sin(animT * 6.5 + p.phase));
+        const rg = ctx.createRadialGradient(0, 0, 0, 0, 0, sz * 3.4);
+        rg.addColorStop(0, `rgba(255,255,210,${glow})`);
+        rg.addColorStop(0.35, `rgba(175,248,135,${glow * 0.65})`);
+        rg.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = rg;
+        ctx.beginPath();
+        ctx.arc(0, 0, sz * 3.4, 0, TAU);
+        ctx.fill();
+      } else if (p.kind === "petal") {
+        ctx.rotate(p.rot);
+        ctx.fillStyle =
+          p.hue < 0.5 ? `rgba(255,222,232,${al * 0.9})` : `rgba(255,246,232,${al * 0.9})`;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, sz * 0.95, sz * 0.55, 0, 0, TAU);
+        ctx.fill();
+      } else if (p.kind === "leaf") {
+        ctx.rotate(p.rot);
+        ctx.fillStyle =
+          p.hue < 0.55 ? `rgba(252,196,78,${al * 0.92})` : `rgba(236,128,46,${al * 0.9})`;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, sz * 1.25, sz * 0.42, 0, 0, TAU);
+        ctx.fill();
+      } else {
+        ctx.globalCompositeOperation = "lighter";
+        ctx.fillStyle = `rgba(218,236,255,${al * 0.88})`;
+        drawStarShape(ctx, 0, 0, sz * 0.8);
+      }
+      ctx.restore();
+    }
+
+    // 3. 逗猫光球（含弹跳拖尾）
+    if (activeLure) {
+      activeLure.age += stepDt;
+      if (activeLure.age >= activeLure.maxAge) {
+        onExpireLure();
+      } else {
+        const idleHop =
+          activeLure.air > 0.01
+            ? 0
+            : Math.abs(Math.sin(activeLure.age * 4.5)) * 0.14 * Math.exp(-activeLure.age * 0.35);
+        const curY = activeLure.y + (activeLure.air || 0) + idleHop;
+        if (activeLure.trail && activeLure.trail.length) {
+          ctx.save();
+          ctx.globalCompositeOperation = "lighter";
+          for (let i = 0; i < activeLure.trail.length; i++) {
+            const tp = activeLure.trail[i];
+            const tscr = project3D(tp.x, tp.y, tp.z, W, H);
+            if (!tscr) continue;
+            const al = Math.max(0, 1 - tp.age / 0.36) * 0.55;
+            const tr = (4 + 10 * al) * uiScale;
+            const tg = ctx.createRadialGradient(tscr.x, tscr.y, 0, tscr.x, tscr.y, tr);
+            tg.addColorStop(0, `rgba(255,244,205,${al})`);
+            tg.addColorStop(1, "rgba(0,0,0,0)");
+            ctx.fillStyle = tg;
+            ctx.beginPath();
+            ctx.arc(tscr.x, tscr.y, tr, 0, TAU);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+        const scr = project3D(activeLure.x, curY, activeLure.z, W, H);
+        if (scr) {
+          const fade =
+            smooth(activeLure.age / 0.15) *
+            (1 - smooth((activeLure.age - (activeLure.maxAge - 0.8)) / 0.8));
+          const pulse = 1 + 0.14 * Math.sin(animT * 9);
+          ctx.save();
+          ctx.globalCompositeOperation = "lighter";
+          const rOuter = 28 * uiScale * pulse;
+          const rg = ctx.createRadialGradient(scr.x, scr.y, 0, scr.x, scr.y, rOuter);
+          rg.addColorStop(0, `rgba(255,252,232,${0.95 * fade})`);
+          rg.addColorStop(0.3, `rgba(255,205,120,${0.62 * fade})`);
+          rg.addColorStop(0.65, `rgba(255,140,168,${0.22 * fade})`);
+          rg.addColorStop(1, "rgba(0,0,0,0)");
+          ctx.fillStyle = rg;
+          ctx.beginPath();
+          ctx.arc(scr.x, scr.y, rOuter, 0, TAU);
+          ctx.fill();
+
+          const ringU = (animT * 0.9) % 1;
+          ctx.strokeStyle = `rgba(255,224,158,${(1 - ringU) * 0.45 * fade})`;
+          ctx.lineWidth = 1.6 * uiScale;
+          ctx.beginPath();
+          ctx.arc(scr.x, scr.y, (10 + ringU * 28) * uiScale, 0, TAU);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+    }
+
+    // 4. 逗猫光棒拖尾
+    if (wandTrail.length) {
+      for (let i = wandTrail.length - 1; i >= 0; i--) {
+        wandTrail[i].age += stepDt;
+        if (wandTrail[i].age > 0.55) wandTrail.splice(i, 1);
+      }
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      for (let i = 0; i < wandTrail.length; i++) {
+        const tp = wandTrail[i];
+        const scr = project3D(tp.x, tp.y, tp.z, W, H);
+        if (!scr) continue;
+        const al = Math.max(0, 1 - tp.age / 0.55);
+        const rad = (i === wandTrail.length - 1 ? 22 : 10 * al + 3) * uiScale;
+        const rg = ctx.createRadialGradient(scr.x, scr.y, 0, scr.x, scr.y, rad);
+        rg.addColorStop(0, `rgba(255,252,235,${al * 0.92})`);
+        rg.addColorStop(0.4, `rgba(255,196,125,${al * 0.52})`);
+        rg.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = rg;
+        ctx.beginPath();
+        ctx.arc(scr.x, scr.y, rad, 0, TAU);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // 5. 飘浮孔明灯（含自定义心愿文字）
+    for (let i = fxLanterns.length - 1; i >= 0; i--) {
+      const L = fxLanterns[i];
+      L.age += stepDt;
+      if (L.age >= L.maxAge) {
+        fxLanterns.splice(i, 1);
+        continue;
+      }
+      const u = L.age / L.maxAge;
+      L.x += (L.vx + Math.sin(animT * 0.9 + L.phase) * 0.12 + gustBoost * 0.25) * stepDt;
+      L.y += L.vy * stepDt;
+      L.z += L.vz * stepDt;
+      L.boost = Math.max(0, (L.boost || 0) - stepDt * 1.4);
+      const scr = project3D(L.x, L.y, L.z, W, H);
+      if (!scr) continue;
+      const fade = smooth(u / 0.08) * (1 - smooth((u - 0.78) / 0.22));
+      const depthScale = Math.max(0.45, Math.min(1.25, 1 - u * 0.45)) * uiScale;
+      const lw = 24 * depthScale * (1 + L.boost * 0.14);
+      const lh = 31 * depthScale * (1 + L.boost * 0.14);
+      const flicker = 0.88 + 0.12 * Math.sin(animT * 11 + L.phase) + L.boost * 0.45;
+
+      ctx.save();
+      ctx.translate(scr.x, scr.y);
+      ctx.globalCompositeOperation = "lighter";
+      const halo = ctx.createRadialGradient(0, 2 * depthScale, 0, 0, 0, 52 * depthScale);
+      halo.addColorStop(0, `rgba(255,220,130,${0.65 * fade * flicker})`);
+      halo.addColorStop(0.45, `rgba(255,148,72,${0.26 * fade * flicker})`);
+      halo.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(0, 0, 52 * depthScale, 0, TAU);
+      ctx.fill();
+
+      ctx.globalCompositeOperation = "source-over";
+      const bodyG = ctx.createLinearGradient(0, -lh * 0.55, 0, lh * 0.5);
+      bodyG.addColorStop(0, `rgba(225,96,52,${0.86 * fade})`);
+      bodyG.addColorStop(0.55, `rgba(255,182,82,${0.92 * fade})`);
+      bodyG.addColorStop(1, `rgba(255,244,195,${0.95 * fade})`);
+      ctx.fillStyle = bodyG;
+      ctx.beginPath();
+      ctx.moveTo(-lw * 0.38, -lh * 0.52);
+      ctx.quadraticCurveTo(0, -lh * 0.66, lw * 0.38, -lh * 0.52);
+      ctx.quadraticCurveTo(lw * 0.58, -lh * 0.05, lw * 0.34, lh * 0.48);
+      ctx.lineTo(-lw * 0.34, lh * 0.48);
+      ctx.quadraticCurveTo(-lw * 0.58, -lh * 0.05, -lw * 0.38, -lh * 0.52);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = `rgba(255,252,225,${fade})`;
+      ctx.beginPath();
+      ctx.arc(0, lh * 0.42, 3.2 * depthScale, 0, TAU);
+      ctx.fill();
+
+      if (L.text) {
+        ctx.font = `${Math.round(14 * Math.max(0.85, depthScale))}px "PingFang SC","Microsoft YaHei",sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "top";
+        ctx.shadowColor = "rgba(255,190,100,0.85)";
+        ctx.shadowBlur = 10 * depthScale;
+        ctx.fillStyle = `rgba(255,244,218,${fade * 0.94})`;
+        ctx.fillText(L.text, 0, lh * 0.62);
+      }
+      ctx.restore();
+    }
+
+    // 6. 飘浮爱心与小星星
+    for (let i = fxHearts.length - 1; i >= 0; i--) {
+      const h = fxHearts[i];
+      h.age += stepDt;
+      if (h.age >= h.maxAge) {
+        fxHearts.splice(i, 1);
+        continue;
+      }
+      const u = h.age / h.maxAge;
+      h.x += (h.vx + Math.sin(animT * 5 + h.phase) * 0.22) * stepDt;
+      h.y += h.vy * stepDt;
+      h.z += h.vz * stepDt;
+      h.vx *= 0.96;
+      h.vz *= 0.96;
+      const scr = project3D(h.x, h.y, h.z, W, H);
+      if (!scr) continue;
+      const al = smooth(u / 0.14) * (1 - smooth((u - 0.58) / 0.42));
+      const s = h.size * uiScale * (0.75 + 0.35 * Math.sin(u * Math.PI));
+      ctx.save();
+      ctx.globalAlpha = al;
+      ctx.fillStyle = h.color;
+      ctx.shadowColor = h.color;
+      ctx.shadowBlur = 10 * uiScale;
+      if (h.kind === "heart") drawHeartShape(ctx, scr.x, scr.y, s);
+      else drawStarShape(ctx, scr.x, scr.y, s * 0.68);
+      ctx.restore();
+    }
+
+    // 7. 小猫情绪气泡
+    for (let i = fxBubbles.length - 1; i >= 0; i--) {
+      const b = fxBubbles[i];
+      b.age += stepDt;
+      if (b.age >= b.maxAge) {
+        fxBubbles.splice(i, 1);
+        continue;
+      }
+      const u = b.age / b.maxAge;
+      const [cx, cy, cz] = getCatWorldPos(b.catIdx);
+      const scr = project3D(cx, cy + 1.02 + u * 0.28, cz, W, H);
+      if (!scr) continue;
+      const al = smooth(u / 0.12) * (1 - smooth((u - 0.72) / 0.28));
+      const fontSize = Math.round(14 * Math.max(0.85, uiScale));
+      ctx.save();
+      ctx.globalAlpha = al;
+      ctx.font = `500 ${fontSize}px "PingFang SC","Microsoft YaHei",sans-serif`;
+      const tw = ctx.measureText(b.text).width;
+      const padX = 12 * uiScale;
+      const padY = 6 * uiScale;
+      const bw = tw + padX * 2;
+      const bh = fontSize + padY * 2;
+      const bx = scr.x - bw / 2;
+      const by = scr.y - bh;
+      ctx.fillStyle = b.white ? "rgba(38, 28, 22, 0.72)" : "rgba(14, 22, 42, 0.76)";
+      ctx.strokeStyle = b.white ? "rgba(255, 214, 152, 0.62)" : "rgba(156, 204, 255, 0.62)";
+      ctx.lineWidth = 1.2 * uiScale;
+      roundRect(ctx, bx, by, bw, bh, bh * 0.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = b.white ? "#fff2db" : "#e3f0ff";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(b.text, scr.x, by + bh * 0.52);
+      ctx.restore();
+    }
+  }
+
+  return {
+    addBubble,
+    addHearts,
+    addRipple,
+    spawnSeasonal,
+    spawnMeteor,
+    launchLantern,
+    hitTestLantern,
+    tapLantern,
+    draw
+  };
+}

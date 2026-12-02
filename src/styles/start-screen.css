@@ -1,0 +1,101 @@
+#start {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding-bottom: clamp(58px, 14vh, 132px);
+  background: transparent;
+  color: var(--text-primary);
+  font: 15px/1.6 var(--font-sans);
+  letter-spacing: 0.08em;
+  transition: opacity 0.9s ease;
+  z-index: 30;
+}
+
+#start.gone {
+  opacity: 0;
+  pointer-events: none;
+}
+
+#status {
+  margin: 0;
+  min-height: 18px;
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  color: rgba(196, 212, 236, 0.52);
+  transition: opacity 0.5s ease;
+}
+
+#status:empty {
+  opacity: 0;
+}
+
+#go {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 13px 44px;
+  border-radius: 999px;
+  border: 1px solid rgba(190, 214, 255, 0.42);
+  background: rgba(10, 16, 30, 0.36);
+  color: rgba(242, 246, 255, 0.94);
+  font: 400 14px/1 var(--font-sans);
+  letter-spacing: 0.34em;
+  padding-left: calc(44px + 0.34em);
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 0 28px rgba(130, 176, 255, 0.16), inset 0 0 16px rgba(178, 208, 255, 0.08);
+  transition: transform 0.28s ease, background 0.28s ease, box-shadow 0.28s ease, border-color 0.28s ease, opacity 0.4s ease;
+}
+
+#go:hover:not(:disabled) {
+  transform: translateY(-2px) scale(1.03);
+  border-color: rgba(245, 214, 152, 0.85);
+  background: rgba(231, 184, 104, 0.16);
+  color: #fff6e2;
+  box-shadow: 0 0 38px rgba(238, 198, 126, 0.34), inset 0 0 18px rgba(255, 232, 184, 0.14);
+}
+
+#go:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+#go:disabled {
+  opacity: 0.28;
+  cursor: default;
+  box-shadow: none;
+}
+
+#intro-skip {
+  position: fixed;
+  right: clamp(16px, 3vw, 28px);
+  bottom: clamp(16px, 3vh, 26px);
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 236, 198, 0.22);
+  background: rgba(8, 12, 22, 0.42);
+  color: rgba(236, 226, 206, 0.68);
+  font: 12px/1.2 var(--font-sans);
+  letter-spacing: 0.12em;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.45s ease, color 0.2s ease, border-color 0.2s ease;
+  z-index: 28;
+}
+
+#intro-skip.show {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+#intro-skip:hover {
+  color: #fff3da;
+  border-color: rgba(244, 210, 142, 0.56);
+}

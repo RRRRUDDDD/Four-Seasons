@@ -1,0 +1,231 @@
+#dock {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%) translateY(10px);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: var(--glass-bg);
+  border: 1px solid rgba(231, 184, 104, 0.22);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.45s ease, transform 0.45s ease;
+  z-index: 22;
+  max-width: calc(100vw - 20px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+#dock::-webkit-scrollbar {
+  display: none;
+}
+
+#dock.ready {
+  opacity: 0.94;
+  pointer-events: auto;
+  transform: translateX(-50%) translateY(0);
+}
+
+#dock.ready.idle {
+  opacity: 0.72;
+}
+
+#dock.ready:hover,
+#dock.ready:focus-within {
+  opacity: 1;
+}
+
+.dk-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.dk-sep {
+  width: 1px;
+  height: 18px;
+  background: rgba(231, 184, 104, 0.22);
+  flex-shrink: 0;
+  margin: 0 2px;
+}
+
+.dk-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #dfd4be;
+  font: 12px/1 var(--font-sans);
+  letter-spacing: 0.04em;
+  padding: 7px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease, transform 0.15s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.dk-btn:hover {
+  background: rgba(231, 184, 104, 0.14);
+  color: #fff4dd;
+}
+
+.dk-btn:active {
+  transform: scale(0.94);
+}
+
+.dk-btn.active {
+  background: rgba(231, 184, 104, 0.22);
+  border-color: var(--gold-border-strong);
+  color: #ffe6b3;
+  box-shadow: 0 0 12px rgba(231, 184, 104, 0.18);
+}
+
+.dk-btn.season[data-s="spring"].active {
+  background: rgba(132, 214, 114, 0.2);
+  border-color: rgba(154, 230, 134, 0.55);
+  color: #d8ffcb;
+}
+
+.dk-btn.season[data-s="summer"].active {
+  background: rgba(74, 198, 128, 0.22);
+  border-color: rgba(102, 224, 156, 0.55);
+  color: #c7ffe0;
+}
+
+.dk-btn.season[data-s="autumn"].active {
+  background: rgba(236, 158, 62, 0.24);
+  border-color: rgba(246, 184, 96, 0.58);
+  color: #ffe2b3;
+}
+
+.dk-btn.season[data-s="winter"].active {
+  background: rgba(136, 182, 245, 0.22);
+  border-color: rgba(170, 210, 255, 0.58);
+  color: #dfeeff;
+}
+
+.dk-btn.season[data-s="ending"].active {
+  background: rgba(245, 118, 146, 0.24);
+  border-color: rgba(255, 152, 174, 0.6);
+  color: #ffd9e2;
+}
+
+.dk-btn.icon-only {
+  padding: 7px 9px;
+  font-size: 14px;
+}
+
+.dk-btn.hidden {
+  display: none;
+}
+
+#wish-pop {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%) translateY(10px);
+  width: min(380px, calc(100vw - 28px));
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: var(--glass-bg-strong);
+  border: 1px solid rgba(231, 184, 104, 0.34);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  color: #f3e6cc;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+  z-index: 26;
+}
+
+#wish-pop.open {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateX(-50%) translateY(0);
+}
+
+#wish-pop .wish-row {
+  display: flex;
+  gap: 8px;
+}
+
+#wish-input {
+  flex: 1;
+  min-width: 0;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(231, 184, 104, 0.28);
+  border-radius: 12px;
+  padding: 8px 12px;
+  color: #fff6e5;
+  font-size: 13px;
+  outline: none;
+}
+
+#wish-input:focus {
+  border-color: rgba(246, 206, 130, 0.75);
+  background: rgba(255, 255, 255, 0.11);
+}
+
+#wish-send {
+  border: 1px solid rgba(246, 206, 130, 0.6);
+  background: rgba(231, 184, 104, 0.24);
+  color: #ffe7b8;
+  border-radius: 12px;
+  padding: 8px 14px;
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.2s ease;
+}
+
+#wish-send:hover {
+  background: rgba(231, 184, 104, 0.38);
+}
+
+.wish-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 9px;
+}
+
+.wish-chip {
+  border: 1px solid rgba(231, 184, 104, 0.22);
+  background: rgba(231, 184, 104, 0.08);
+  color: #dfd0b4;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 11px;
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+.wish-chip:hover {
+  background: rgba(231, 184, 104, 0.22);
+  color: #fff2d6;
+}
+
+@media (max-width: 640px) {
+  #dock {
+    bottom: 12px;
+    padding: 5px 8px;
+    gap: 4px;
+  }
+
+  .dk-btn {
+    padding: 6px 8px;
+    font-size: 11px;
+  }
+}

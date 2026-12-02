@@ -1,0 +1,386 @@
+const CURSOR_LABELS = {
+  cat0: "🐾 轻点撸小白",
+  cat1: "🐾 轻点撸小黑",
+  hub: "✨ 轻点切换下一季",
+  hand: "⏳ 拖拽拨动四季",
+  bezel: "⏳ 拖拽表盘切四季",
+  willow: "🍃 轻点摇柳唤风",
+  butterfly: "🦋 轻点惊起蝴蝶",
+  lantern: "🏮 轻点点亮星愿"
+};
+
+export function bindPointerController({
+  canvas,
+  cursorTag,
+  getState,
+  getViewportSize,
+  sceneInst,
+  sfx,
+  onWakeDock,
+  onUnlockAudio,
+  onCameraMoved,
+  onBumpStats,
+  onToast,
+  onToggleFullscreen,
+  onAdvanceSeason,
+  onDialScrubStart,
+  onDialScrubDelta,
+  onDialScrubEnd,
+  onOpenWishDialog,
+  onInteract
+}) {
+  const pointers = new Map();
+  let dragState = null;
+  let lastPinchDist = null;
+  let lastSwipeWindAt = 0;
+  let lastWandInteractAt = 0;
+  let wandMoveAccum = 0;
+  let lastWandPos = null;
+  let lastTapAt = 0;
+  let lastTapPos = null;
+  let lastTapType = null;
+
+  function clientToNdc(clientX, clientY) {
+    const r = canvas.getBoundingClientRect();
+    const nx = ((clientX - r.left) / Math.max(1, r.width)) * 2 - 1;
+    const ny = -(((clientY - r.top) / Math.max(1, r.height)) * 2 - 1);
+    return [nx, ny];
+  }
+
+  function updateCursorTag(hit, clientX, clientY, hidden = false) {
+    if (!cursorTag) return;
+    if (hidden || !hit) {
+      cursorTag.classList.remove("show");
+      return;
+    }
+    const key = hit.type === "cat" ? `cat${hit.catIndex}` : hit.type;
+    const label = CURSOR_LABELS[key];
+    if (!label) {
+      cursorTag.classList.remove("show");
+      return;
+    }
+    cursorTag.textContent = label;
+    cursorTag.style.left = `${clientX}px`;
+    cursorTag.style.top = `${clientY}px`;
+    cursorTag.classList.add("show");
+  }
+
+  function clearHoldTimer(state) {
+    if (state && state.holdTimer) {
+      clearTimeout(state.holdTimer);
+      state.holdTimer = null;
+    }
+  }
+
+  canvas.addEventListener("contextmenu", (e) => {
+    if (getState().started) e.preventDefault();
+  });
+
+  canvas.addEventListener("pointerdown", (e) => {
+    const { started, paused, wandMode } = getState();
+    if (!started) return;
+    onWakeDock();
+    if (!paused) onUnlockAudio();
+
+    canvas.setPointerCapture?.(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (pointers.size === 2) {
+      clearHoldTimer(dragState);
+      const pts = [...pointers.values()];
+      lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      if (dragState?.mode === "dial") {
+        sceneInst.setDialGrabbed(false);
+        onDialScrubEnd?.();
+      }
+      dragState = null;
+      canvas.classList.remove("dragging", "dialing");
+      updateCursorTag(null, 0, 0, true);
+      return;
+    }
+
+    const [W, H] = getViewportSize();
+    const [nx, ny] = clientToNdc(e.clientX, e.clientY);
+    const downHit = sceneInst.hitTest(nx, ny, W, H);
+    const isRightButton = e.button === 2;
+
+    // 右键拖拽草地直接触发临时逗猫光棒
+    if (wandMode || (isRightButton && downHit.type === "dial")) {
+      dragState = {
+        id: e.pointerId,
+        mode: "wand",
+        startX: e.clientX,
+        startY: e.clientY,
+        lastX: e.clientX,
+        lastY: e.clientY,
+        moved: false,
+        downHit
+      };
+      sceneInst.setHover(nx, ny, W, H, true);
+      updateCursorTag(null, 0, 0, true);
+      return;
+    }
+
+    const isDialGrab = downHit.type === "hand" || downHit.type === "bezel";
+    dragState = {
+      id: e.pointerId,
+      mode: isDialGrab ? "dial" : "orbit",
+      startX: e.clientX,
+      startY: e.clientY,
+      lastX: e.clientX,
+      lastY: e.clientY,
+      moved: false,
+      downHit,
+      lastDialAngle: isDialGrab ? sceneInst.getDialAngleAt(nx, ny) : null,
+      holdTimer: null,
+      holdTriggered: false
+    };
+
+    if (isDialGrab) {
+      sceneInst.setDialGrabbed(true);
+      onDialScrubStart?.();
+      canvas.classList.add("dialing");
+      updateCursorTag(null, 0, 0, true);
+      return;
+    }
+
+    // 长按草地/雪地：无需按钮直接唤出临时逗猫光棒；长按夜空：弹出放孔明灯许愿面板
+    if (downHit.type === "dial" || downHit.type === "sky") {
+      const startNx = nx;
+      const startNy = ny;
+      dragState.holdTimer = setTimeout(() => {
+        if (!dragState || dragState.id !== e.pointerId || dragState.moved) return;
+        dragState.holdTriggered = true;
+        if (downHit.type === "dial") {
+          dragState.mode = "temp_wand";
+          canvas.classList.add("wand-on");
+          sceneInst.setHover(startNx, startNy, W, H, true);
+          sfx.lure();
+          onToast("✨ 已唤出逗猫光棒，滑动可引导双猫追扑", 1800);
+          lastWandInteractAt = performance.now();
+          wandMoveAccum = 0;
+          onInteract?.("wand");
+        } else if (downHit.type === "sky") {
+          onOpenWishDialog?.();
+        }
+      }, 280);
+    }
+  });
+
+  canvas.addEventListener("pointermove", (e) => {
+    const { started, wandMode } = getState();
+    if (!started) return;
+    onWakeDock();
+
+    if (pointers.has(e.pointerId)) {
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+
+    if (pointers.size === 2) {
+      const pts = [...pointers.values()];
+      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      if (lastPinchDist !== null) {
+        sceneInst.addCameraZoom((lastPinchDist - dist) * 0.025);
+        onCameraMoved();
+      }
+      lastPinchDist = dist;
+      return;
+    }
+
+    const [W, H] = getViewportSize();
+    const [nx, ny] = clientToNdc(e.clientX, e.clientY);
+
+    if (wandMode || dragState?.mode === "wand" || dragState?.mode === "temp_wand") {
+      const wandHit = sceneInst.setHover(nx, ny, W, H, true);
+      updateCursorTag(null, 0, 0, true);
+      if (wandHit && (wandHit.type === "dial" || wandHit.type === "cat" || wandHit.type === "hub")) {
+        const now = performance.now();
+        if (lastWandPos) {
+          wandMoveAccum += Math.hypot(e.clientX - lastWandPos[0], e.clientY - lastWandPos[1]);
+        }
+        lastWandPos = [e.clientX, e.clientY];
+        if (wandMoveAccum > 95 && now - lastWandInteractAt > 1100) {
+          lastWandInteractAt = now;
+          wandMoveAccum = 0;
+          onInteract?.("wand");
+        }
+      }
+      return;
+    }
+    lastWandPos = null;
+    wandMoveAccum = 0;
+
+    if (dragState && dragState.id === e.pointerId) {
+      const dx = e.clientX - dragState.lastX;
+      const dy = e.clientY - dragState.lastY;
+      const total = Math.hypot(e.clientX - dragState.startX, e.clientY - dragState.startY);
+
+      if (dragState.mode === "dial") {
+        if (total > 4) dragState.moved = true;
+        const curAngle = sceneInst.getDialAngleAt(nx, ny);
+        if (curAngle !== null && dragState.lastDialAngle !== null) {
+          const dTheta = Math.atan2(
+            Math.sin(curAngle - dragState.lastDialAngle),
+            Math.cos(curAngle - dragState.lastDialAngle)
+          );
+          if (Math.abs(dTheta) > 0.002 && Math.abs(dTheta) < 1.2) {
+            onDialScrubDelta?.(dTheta);
+          }
+          dragState.lastDialAngle = curAngle;
+        }
+      } else if (total > 8) {
+        clearHoldTimer(dragState);
+        dragState.moved = true;
+        canvas.classList.add("dragging");
+        updateCursorTag(null, 0, 0, true);
+        sceneInst.addCameraOrbit(-dx * 0.006, dy * 0.024);
+        onCameraMoved();
+      }
+
+      dragState.lastX = e.clientX;
+      dragState.lastY = e.clientY;
+    } else {
+      sceneInst.setPointerParallax(nx, ny);
+      const hit = sceneInst.setHover(nx, ny, W, H, false);
+      const isDial = hit.type === "hand" || hit.type === "bezel";
+      const isInteractive =
+        hit.type === "cat" ||
+        hit.type === "willow" ||
+        hit.type === "hub" ||
+        hit.type === "butterfly" ||
+        hit.type === "lantern";
+      canvas.classList.toggle("hover-dial", isDial);
+      canvas.classList.toggle("hover-interactive", isInteractive);
+      updateCursorTag(hit, e.clientX, e.clientY, false);
+
+      const spd = Math.hypot(e.movementX || 0, e.movementY || 0);
+      if (spd > 52 && performance.now() - lastSwipeWindAt > 1100 && (hit.type === "dial" || hit.type === "willow")) {
+        lastSwipeWindAt = performance.now();
+        sceneInst.shakeWillow(0.5);
+        sfx.wind();
+        onInteract?.("wind");
+      }
+    }
+  });
+
+  function finishPointer(e) {
+    const { started, wandMode } = getState();
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) lastPinchDist = null;
+    canvas.classList.remove("dragging", "dialing");
+
+    if (!dragState || dragState.id !== e.pointerId) return;
+    const state = dragState;
+    clearHoldTimer(state);
+    dragState = null;
+
+    if (state.mode === "dial") {
+      sceneInst.setDialGrabbed(false);
+      onDialScrubEnd?.();
+      if (state.moved) return;
+    }
+    if (state.mode === "temp_wand") {
+      if (!wandMode) {
+        canvas.classList.remove("wand-on");
+        sceneInst.clearHover();
+      }
+      return;
+    }
+    if (state.mode === "wand" || state.holdTriggered || state.moved || !started) return;
+
+    const [W, H] = getViewportSize();
+    const [nx, ny] = clientToNdc(e.clientX, e.clientY);
+    const hit = sceneInst.hitTest(nx, ny, W, H);
+    const now = performance.now();
+    const isDoubleTap =
+      now - lastTapAt < 320 &&
+      lastTapType === hit.type &&
+      lastTapPos &&
+      Math.hypot(e.clientX - lastTapPos[0], e.clientY - lastTapPos[1]) < 36;
+    lastTapAt = now;
+    lastTapPos = [e.clientX, e.clientY];
+    lastTapType = hit.type;
+
+    if (hit.type === "lantern") {
+      const label = sceneInst.tapLantern(hit.lanternIndex);
+      if (label) {
+        sfx.lanternTap();
+        onBumpStats(0, 1);
+        onToast(`🏮 轻触星愿灯「${label}」，星火更明亮了`, 2000);
+        onInteract?.("lantern");
+      }
+    } else if (hit.type === "cat") {
+      const res = sceneInst.petCat(hit.catIndex);
+      sfx.pet(hit.catIndex === 0, !!(res && res.ecstatic));
+      onBumpStats(res && res.twinCuddle ? 2 : 1, 0);
+      if (res && res.twinCuddle) onToast("💕 小白和小黑凑在一起贴贴了！", 2400);
+      onInteract?.("cat");
+    } else if (hit.type === "butterfly") {
+      sceneInst.pokeButterfly(hit.butterflyIndex);
+      sfx.butterfly();
+      onInteract?.("butterfly");
+    } else if (hit.type === "hub") {
+      onAdvanceSeason?.();
+    } else if (hit.type === "willow") {
+      sceneInst.shakeWillow(1.3);
+      sfx.wind();
+      onToast("🍃 轻摇垂柳，唤起一阵四季微风", 2000);
+      onInteract?.("willow");
+    } else if (hit.type === "dial") {
+      if (isDoubleTap) {
+        sceneInst.callCats(hit.point.x, hit.point.z);
+        sfx.call();
+        onToast("🔔 呼唤小白和小黑跑过来了", 1800);
+        onInteract?.("call");
+      } else if (!wandMode) {
+        sceneInst.dropLure(hit.point.x, hit.point.z);
+        sfx.lure();
+        onInteract?.("lure");
+      }
+    } else if (hit.type === "hand" || hit.type === "bezel") {
+      onAdvanceSeason?.();
+    } else if (hit.type === "sky") {
+      if (isDoubleTap && sceneInst.isCameraMoved()) {
+        sceneInst.resetCamera();
+        onCameraMoved();
+        onToast("镜头已复位", 1400);
+      } else {
+        sceneInst.spawnMeteor(hit.uv[0], hit.uv[1]);
+        sfx.meteor();
+        onBumpStats(0, 1);
+        onToast("🌠 划过一颗许愿流星，长按夜空可放孔明灯", 2200);
+        onInteract?.("meteor");
+      }
+    }
+  }
+
+  canvas.addEventListener("pointerup", finishPointer);
+  canvas.addEventListener("pointercancel", finishPointer);
+  canvas.addEventListener("pointerleave", () => {
+    sceneInst.clearHover();
+    canvas.classList.remove("hover-interactive", "hover-dial", "dragging", "dialing");
+    updateCursorTag(null, 0, 0, true);
+  });
+
+  canvas.addEventListener(
+    "wheel",
+    (e) => {
+      if (!getState().started) return;
+      e.preventDefault();
+      onWakeDock();
+      sceneInst.addCameraZoom(e.deltaY * 0.0085);
+      onCameraMoved();
+    },
+    { passive: false }
+  );
+
+  canvas.addEventListener("dblclick", (e) => {
+    if (!getState().started) return;
+    const [W, H] = getViewportSize();
+    const [nx, ny] = clientToNdc(e.clientX, e.clientY);
+    const hit = sceneInst.hitTest(nx, ny, W, H);
+    if (hit.type === "sky" && !sceneInst.isCameraMoved()) {
+      onToggleFullscreen();
+    }
+  });
+}

@@ -1,0 +1,701 @@
+import * as THREE from "three";
+import { smooth } from "../engine/util.js";
+import { canvasTex } from "../engine/gl.js";
+var CW = 192;
+var CH = 128;
+var GROUND = 112;
+var FRAMES = { walk: 8, run: 6, sit: 6, crouch: 6, leap: 1, cuddle: 6 };
+var RATE = { walk: 1.7, run: 3.1, sit: 0.45, crouch: 1.3, leap: 1, cuddle: 0.35 };
+export const HEART = { t0: 25.3, t1: 27.1, x: 1.88, z: 3.38, k: 1.8 / 32, stretch: 1.8, widen: 0 };
+function heartRaw(a) {
+  const y = 13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a);
+  const z = HEART.z - y * HEART.k * HEART.stretch;
+  const back = Math.min(1, Math.max(0, (HEART.z - z) / 3.6));
+  return [16 * Math.sin(a) ** 3 * HEART.k * (1 + HEART.widen * back), z];
+}
+var HEART_TABLE = (() => {
+  const n = 400, pts = [], acc = [0];
+  for (let i = 0; i <= n; i++) pts.push(heartRaw(Math.PI * i / n));
+  for (let i = 1; i <= n; i++) acc.push(acc[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  return { pts, acc, len: acc[n] };
+})();
+export function heartPoint(u, side) {
+  const { pts, acc, len } = HEART_TABLE, target = Math.min(1, Math.max(0, u)) * len;
+  let i = acc.findIndex((v) => v >= target);
+  if (i <= 0) i = 1;
+  const f = (target - acc[i - 1]) / Math.max(1e-6, acc[i] - acc[i - 1]);
+  const x = pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * f, z = pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * f;
+  return [HEART.x + x * side, z];
+}
+var SCRIPT = {
+  white: [
+    [0, 2.85, "sit", 0.6, 2.5, 0.6, 2.5, { face: 1 }],
+    [2.85, 3.35, "leap", 0.6, 2.5, -0.2, 2.8, { h: 0.42 }],
+    [3.35, 5, "run", -0.2, 2.8, -1, 2.2],
+    [5, 6.6, "run", -1, 2.2, 0.4, 1.95],
+    [6.6, 9.25, "sit", 0.4, 1.95, 0.4, 1.95, { face: 1 }],
+    [9.25, 9.75, "leap", 0.4, 1.95, 0.4, 1.95, { h: 0.5, face: 1 }],
+    [9.75, 12.5, "walk", 0.4, 1.95, 1.6, 2.4],
+    [12.5, 14.5, "crouch", 1.6, 2.4, 1.6, 2.4, { face: -1 }],
+    [14.5, 15.05, "leap", 1.6, 2.4, 0.8, 2.6, { h: 0.5 }],
+    [15.05, 15.8, "sit", 0.8, 2.6, 0.8, 2.6, { face: 1 }],
+    [15.8, 18.3, "walk", 0.8, 2.6, 0.3, 2.25],
+    [18.3, 21, "walk", 0.3, 2.25, 1.3, 2.3],
+    [21, 22.9, "walk", 1.3, 2.3, 1.74, 2.82],
+    [22.9, HEART.t0, "sit", 1.74, 2.82, 1.74, 2.82, { face: 1 }],
+    [HEART.t0, HEART.t1, "heart", 1.74, 2.82, 0, 0, { side: -1 }],
+    [HEART.t1, 99, "cuddle", 0, 0, 0, 0, { side: -1 }]
+  ],
+  black: [
+    [0, 2.55, "crouch", 1.9, 2.3, 1.9, 2.3, { face: -1 }],
+    [2.55, 3.05, "leap", 1.9, 2.3, 0.95, 2.45, { h: 0.5 }],
+    [3.05, 3.4, "crouch", 0.95, 2.45, 0.95, 2.45, { face: -1 }],
+    [3.4, 5.2, "run", 0.95, 2.45, -0.7, 2.35],
+    [5.2, 6.8, "run", -0.7, 2.35, 0.95, 2.05],
+    [6.8, 9.2, "sit", 0.95, 2.05, 0.95, 2.05, { face: -1 }],
+    [9.2, 11.6, "walk", 0.95, 2.05, -0.6, 2.5],
+    [11.6, 13, "walk", -0.6, 2.5, 0.55, 2.7],
+    [13, 14.85, "sit", 0.55, 2.7, 0.55, 2.7, { face: 1 }],
+    [14.85, 15.35, "leap", 0.55, 2.7, 1.35, 2.95, { h: 0.45 }],
+    [15.35, 17, "run", 1.35, 2.95, 2.3, 2.25],
+    [17, 20.3, "walk", 2.3, 2.25, 2.75, 2.45],
+    [20.3, 22.7, "walk", 2.75, 2.45, 2.02, 2.82],
+    [22.7, HEART.t0, "sit", 2.02, 2.82, 2.02, 2.82, { face: -1 }],
+    [HEART.t0, HEART.t1, "heart", 2.02, 2.82, 0, 0, { side: 1 }],
+    [HEART.t1, 99, "cuddle", 0, 0, 0, 0, { side: 1 }]
+  ]
+};
+export function catState(white, t) {
+  const list = SCRIPT[white ? "white" : "black"];
+  const seg = list.find((s) => t < s[1]) ?? list[list.length - 1];
+  const [t0, t1, action, x0, z0, x1, z1, o = {}] = seg;
+  const u = Math.min(1, Math.max(0, (t - t0) / (t1 - t0)));
+  if (action === "heart" || action === "cuddle") {
+    const [hx, hz] = heartPoint(1, o.side);
+    const fx = hx + o.side * 0.34, fz = hz - 0.34;
+    if (action === "heart") {
+      const k2 = smooth(u);
+      return { action: "walk", u, t0, face: fx >= x0 ? 1 : -1, air: 0, x: x0 + (fx - x0) * k2, z: z0 + (fz - z0) * k2, lean: 0 };
+    }
+    const near = o.side * -0.09 * smooth((t - t0) / 0.9);
+    return { action: "cuddle", u, t0, face: -o.side, air: 0, x: fx + near, z: fz, lean: smooth((t - t0 - 0.3) / 1) };
+  }
+  const k = action === "leap" ? smooth(u) * 0.3 + u * 0.7 : u;
+  const face = o.face ?? (x1 >= x0 ? 1 : -1);
+  const air = action === "leap" ? (o.h ?? 0.4) * 4 * u * (1 - u) : 0;
+  return { action, u, t0, face, air, x: x0 + (x1 - x0) * k, z: z0 + (z1 - z0) * k };
+}
+function pose(action, ph) {
+  const s = Math.sin(ph), c = Math.cos(ph);
+  const leg = (hx, hy, fx, fy, near) => ({ hx, hy, fx, fy, near });
+  if (action === "walk") {
+    const by = 88 + 1.5 * Math.abs(Math.cos(ph));
+    const step = (hx, off, near) => {
+      const sw = Math.sin(ph + off), lift = Math.max(0, Math.cos(ph + off)) * 5;
+      return leg(hx, by + 6, hx + 8 * sw, GROUND - lift, near);
+    };
+    return {
+      body: [84, by, 30, 16, 0],
+      head: [117, 68 + by - 88, 21],
+      ear: 0,
+      legs: [step(102, Math.PI, false), step(68, 0, false), step(106, 0, true), step(64, Math.PI, true)],
+      tail: [58, by - 4, 44, by - 26 + 4 * s, 34 + 3 * s, by - 40, 42 + 5 * s, by - 50]
+    };
+  }
+  if (action === "run") {
+    const by = 86 - 5 * Math.abs(s), rot = 0.1 * s;
+    const fr = (hx, off, near) => leg(hx, by + 5, hx + 15 * Math.sin(ph + off), GROUND - Math.max(0, Math.cos(ph + off)) * 9, near);
+    const bk = (hx, off, near) => leg(hx, by + 5, hx + 15 * Math.sin(ph + Math.PI + off), GROUND - Math.max(0, Math.cos(ph + Math.PI + off)) * 9, near);
+    return {
+      body: [84, by, 33 + 3 * s, 15, rot],
+      head: [120, 66 + 3 * s, 20],
+      ear: 0.35,
+      legs: [fr(104, 0.5, false), bk(66, 0.5, false), fr(106, 0, true), bk(64, 0, true)],
+      tail: [56, by - 3, 40, by - 10, 28, by - 14 - 4 * c, 16, by - 20 - 6 * c]
+    };
+  }
+  if (action === "sit") {
+    const tip = 4 * s;
+    return {
+      body: [84, 90, 19, 24, -0.28],
+      haunch: [76, 100, 19],
+      head: [94, 58, 22],
+      ear: 0,
+      legs: [leg(90, 92, 92, GROUND, false), leg(97, 92, 100, GROUND, true)],
+      tail: [62, 106, 54, 116, 92, 118, 116, 110 - tip],
+      tailLow: true
+    };
+  }
+  if (action === "cuddle") {
+    const br = 1.2 * s;
+    return {
+      body: [84, 90 + br * 0.4, 19, 24, -0.24],
+      haunch: [76, 100, 19],
+      head: [100, 62 + br * 0.3, 22],
+      ear: 0.15,
+      legs: [leg(90, 92, 92, GROUND, false), leg(97, 92, 100, GROUND, true)],
+      tail: [62, 106, 66, 120, 104, 122, 126, 112],
+      tailLow: true,
+      closed: true
+    };
+  }
+  if (action === "crouch") {
+    const w = 1.6 * Math.sin(ph * 2);
+    return {
+      body: [82 + w, 99, 31, 12.5, 0.12 + 0.03 * Math.sin(ph * 2)],
+      head: [119, 92, 20],
+      ear: 0.5,
+      legs: [leg(104, 104, 113, GROUND, false), leg(62 + w, 99, 70, GROUND, false), leg(108, 104, 118, GROUND, true), leg(58 + w, 100, 66, GROUND, true)],
+      tail: [54 + w, 96, 40, 96, 30, 98 + 8 * s, 18, 92 + 10 * s]
+    };
+  }
+  return {
+    body: [90, 80, 37, 14, 0],
+    head: [127, 68, 20],
+    ear: 0.6,
+    legs: [leg(110, 85, 138, 90, false), leg(68, 85, 42, 96, false), leg(112, 86, 142, 84, true), leg(64, 86, 34, 100, true)],
+    tail: [54, 76, 40, 70, 28, 66, 14, 60]
+  };
+}
+function paintCat(ctx, P, white) {
+  const fur = white ? "#f4ead8" : "#0f1322", shade = white ? "#d3c3aa" : "#232a3e";
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  const drawLeg = (l) => {
+    ctx.beginPath();
+    ctx.moveTo(l.hx, l.hy);
+    ctx.quadraticCurveTo((l.hx + l.fx) / 2 + 2, (l.hy + l.fy) / 2, l.fx, l.fy - 3);
+    ctx.strokeStyle = l.near ? fur : shade;
+    ctx.lineWidth = 8.5;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(l.fx + 1.5, l.fy - 3, 5, 3.4, 0, 0, Math.PI * 2);
+    ctx.fillStyle = l.near ? fur : shade;
+    ctx.fill();
+  };
+  const drawTail = () => {
+    const [a, b, c1, c2, d1, d2, e, f] = P.tail;
+    ctx.beginPath();
+    ctx.moveTo(a, b);
+    ctx.bezierCurveTo(c1, c2, d1, d2, e, f);
+    ctx.strokeStyle = fur;
+    ctx.lineWidth = 8;
+    ctx.stroke();
+  };
+  for (const l of P.legs) if (!l.near) drawLeg(l);
+  if (!P.tailLow) drawTail();
+  ctx.fillStyle = fur;
+  const [bx, by, rx, ry, rot] = P.body;
+  ctx.beginPath();
+  ctx.ellipse(bx, by, rx, ry, rot, 0, Math.PI * 2);
+  ctx.fill();
+  if (P.haunch) {
+    ctx.beginPath();
+    ctx.arc(...P.haunch, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  for (const l of P.legs) if (l.near) drawLeg(l);
+  if (P.tailLow) drawTail();
+  const [hx, hy, hr] = P.head, back = P.ear;
+  ctx.fillStyle = fur;
+  for (const [ex, lean] of [[-0.55, -0.25 - back * 0.4], [0.42, 0.18 - back * 0.3]]) {
+    const x = hx + ex * hr, y = hy - hr * 0.62;
+    ctx.beginPath();
+    ctx.moveTo(x - hr * 0.36, y + 4);
+    ctx.quadraticCurveTo(x + lean * hr * 0.6, y - hr * 0.95, x + lean * hr * 0.9 + 2, y - hr * 0.78);
+    ctx.quadraticCurveTo(x + hr * 0.28, y - hr * 0.3, x + hr * 0.4, y + 4);
+    ctx.fill();
+    if (white) {
+      ctx.fillStyle = "#e8b8ae";
+      ctx.beginPath();
+      ctx.ellipse(x + lean * 4, y - hr * 0.3, hr * 0.12, hr * 0.25, lean, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = fur;
+    }
+  }
+  ctx.beginPath();
+  ctx.ellipse(hx, hy, hr * 1.08, hr * 0.94, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(hx + hr * 0.52, hy + hr * 0.38, hr * 0.52, hr * 0.42, 0, 0, Math.PI * 2);
+  ctx.fill();
+  if (P.closed) {
+    ctx.strokeStyle = white ? "#4b463c" : "#e7d46a";
+    ctx.lineWidth = 2.2;
+    for (const ex of [0.28, 0.74]) {
+      ctx.beginPath();
+      ctx.arc(hx + ex * hr, hy + hr * 0.06, hr * 0.14, Math.PI * 1.1, Math.PI * 1.9);
+      ctx.stroke();
+    }
+    ctx.fillStyle = white ? "#e8a59a" : "#8a6c86";
+    ctx.globalAlpha = 0.55;
+    ctx.beginPath();
+    ctx.ellipse(hx + hr * 0.55, hy + hr * 0.34, hr * 0.16, hr * 0.09, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = white ? "#d99a8e" : "#3a3f56";
+    ctx.beginPath();
+    ctx.ellipse(hx + hr * 0.98, hy + hr * 0.26, 2.2, 1.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+  ctx.fillStyle = white ? "#4b463c" : "#e7d46a";
+  for (const ex of [0.28, 0.74]) {
+    ctx.beginPath();
+    ctx.ellipse(hx + ex * hr, hy - hr * 0.02, hr * (ex > 0.5 ? 0.14 : 0.11), hr * 0.19, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  if (!white) {
+    ctx.fillStyle = "#14150c";
+    for (const ex of [0.28, 0.74]) {
+      ctx.beginPath();
+      ctx.ellipse(hx + ex * hr + 1, hy, hr * 0.05, hr * 0.14, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.fillStyle = white ? "#d99a8e" : "#3a3f56";
+  ctx.beginPath();
+  ctx.ellipse(hx + hr * 0.98, hy + hr * 0.26, 2.2, 1.6, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+function frameTex(action, ph, white, facing) {
+  const off = document.createElement("canvas");
+  off.width = CW;
+  off.height = CH;
+  const o = off.getContext("2d");
+  if (facing < 0) {
+    o.translate(CW, 0);
+    o.scale(-1, 1);
+  }
+  paintCat(o, pose(action, ph), white);
+  return canvasTex(CW, CH, (ctx) => {
+    const rim = white ? "rgba(196,150,96,.95)" : "rgba(150,195,255,1)";
+    const halo = white ? "rgba(255,196,120,.85)" : "rgba(90,140,255,.75)";
+    ctx.shadowColor = halo;
+    ctx.shadowBlur = 10;
+    ctx.drawImage(off, 0, 0);
+    ctx.shadowColor = rim;
+    ctx.shadowBlur = 2.5;
+    ctx.drawImage(off, 0, 0);
+    ctx.shadowBlur = 0;
+    ctx.drawImage(off, 0, 0);
+  });
+}
+var shadowTexture;
+function getShadowTexture() {
+  return shadowTexture ??= canvasTex(64, 64, (ctx, size) => {
+    const g2 = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+    g2.addColorStop(0, "rgba(0,0,0,.62)");
+    g2.addColorStop(0.55, "rgba(0,0,0,.28)");
+    g2.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = g2;
+    ctx.fillRect(0, 0, size, size);
+  });
+}
+export function clampToDial(x, z) {
+  const r = Math.hypot(x, z);
+  const minR = 1.44, maxR = 5.62;
+  if (r < 1e-4) return [0, minR];
+  if (r < minR) return [x / r * minR, z / r * minR];
+  if (r > maxR) return [x / r * maxR, z / r * maxR];
+  return [x, z];
+}
+export function makeCat(scene, white, surfaceHeight) {
+  const tex = {};
+  for (const [action, n] of Object.entries(FRAMES)) for (const facing of [1, -1])
+    tex[action + facing] = Array.from({ length: n }, (_, i) => frameTex(action, i / n * Math.PI * 2, white, facing));
+  const material2 = new THREE.SpriteMaterial({ map: tex.sit1[0], alphaTest: 0.1, transparent: true, depthWrite: false });
+  const cat = new THREE.Sprite(material2);
+  const W = 1.55, H = W * CH / CW;
+  cat.scale.set(W, H, 1);
+  cat.center.set(0.5, (CH - GROUND) / CH);
+  cat.renderOrder = 3;
+  const shadowMat = new THREE.MeshBasicMaterial({ map: getShadowTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 0.44), shadowMat);
+  shadow.rotation.x = -Math.PI / 2;
+  scene.add(shadow, cat);
+  const seed = white ? 0 : 0.37;
+  const init = catState(white, 0);
+  const st = {
+    x: init.x, z: init.z, face: init.face, action: init.action, air: 0, lean: 0,
+    mode: "roam", timer: 0, blend: 1, phase: 0,
+    petCombo: 0, lastPetAt: -10, lastCuriousAt: -10, lastPairAt: -10,
+    leapFrom: [init.x, init.z], leapTo: [init.x, init.z], leapT: 0, leapDur: 0.5, leapH: 0.48,
+    roamGoal: [init.x, init.z], roamPhase: "sit", roamTimer: 1.5 + (white ? 0 : 1.2),
+    summonGoal: [init.x, init.z]
+  };
+  let lastAnimT = 0;
+  let introPose = null;
+  function startLeap(tx, tz, h = 0.48, dur = 0.48) {
+    const [cx, cz] = clampToDial(tx, tz);
+    st.mode = "pounce";
+    st.leapFrom = [st.x, st.z];
+    st.leapTo = [cx, cz];
+    st.leapT = 0;
+    st.leapDur = dur;
+    st.leapH = h;
+    st.face = cx >= st.x ? 1 : -1;
+    st.blend = 1;
+  }
+  return {
+    white,
+    pet(nowAnim) {
+      st.petCombo = nowAnim - st.lastPetAt < 2.6 ? st.petCombo + 1 : 1;
+      st.lastPetAt = nowAnim;
+      st.blend = 1;
+      if (st.petCombo >= 3) {
+        st.petCombo = 0;
+        const hopX = st.x + st.face * 0.28;
+        startLeap(hopX, st.z, 0.62, 0.52);
+        return { x: cat.position.x, y: cat.position.y + 0.65, z: cat.position.z, ecstatic: true };
+      }
+      st.mode = "pet";
+      st.timer = 1.9;
+      st.action = "cuddle";
+      st.lean = 0.75;
+      return { x: cat.position.x, y: cat.position.y + 0.65, z: cat.position.z, ecstatic: false };
+    },
+    cuddleWith(otherX, dur = 3.6) {
+      st.mode = "cuddle_pair";
+      st.timer = dur;
+      st.face = otherX >= st.x ? 1 : -1;
+      st.action = "cuddle";
+      st.lean = 0.9;
+      st.blend = 1;
+      st.lastPairAt = lastAnimT;
+    },
+    summonTo(tx, tz) {
+      const [cx, cz] = clampToDial(tx, tz);
+      st.summonGoal = [cx, cz];
+      st.mode = "summon";
+      st.timer = 4.2;
+      st.face = cx >= st.x ? 1 : -1;
+      st.blend = 1;
+    },
+    reactWind() {
+      if (st.mode === "pet" || st.mode === "cuddle_pair" || st.mode === "pounce") return;
+      if (Math.random() < 0.55) {
+        const hopX = st.x + (Math.random() - 0.5) * 0.45;
+        const hopZ = st.z + (Math.random() - 0.5) * 0.35;
+        startLeap(hopX, hopZ, 0.34, 0.42);
+      } else {
+        st.roamPhase = "crouch";
+        st.roamTimer = 1.4;
+      }
+    },
+    noticeLure(tx, tz) {
+      if (st.mode === "pet" && st.timer > 0.8) return;
+      st.mode = "stalk";
+      st.timer = 0.22 + (white ? 0 : 0.12);
+      st.face = tx >= st.x ? 1 : -1;
+      st.blend = 1;
+    },
+    resetScript(t) {
+      const s = catState(white, t);
+      st.x = s.x; st.z = s.z; st.face = s.face; st.action = s.action; st.air = s.air; st.lean = s.lean || 0;
+      st.mode = "roam"; st.timer = 0; st.blend = 1;
+    },
+    softBlend() {
+      st.blend = 1;
+    },
+    setIntroPose(pose) {
+      introPose = pose;
+    },
+    endIntro() {
+      introPose = null;
+      cat.visible = true;
+      material2.opacity = 1;
+      material2.alphaTest = 0.1;
+      shadow.visible = true;
+      st.mode = "roam";
+      st.roamPhase = "sit";
+      st.roamTimer = 1.6 + (white ? 0 : 0.9);
+      st.air = 0;
+      st.lean = 0;
+    },
+    getWorldPos() {
+      return [cat.position.x, cat.position.y, cat.position.z];
+    },
+    isAirborne() {
+      return st.air > 0.04;
+    },
+    getMode() {
+      return st.mode;
+    },
+    update(t, dt = 0.016, animT = t, env = null) {
+      lastAnimT = animT;
+      const stepDt = Math.min(0.08, Math.max(0.001, dt));
+      if (introPose) {
+        const p = introPose;
+        st.x = p.x;
+        st.z = p.z;
+        st.face = p.face ?? 1;
+        st.action = p.action ?? "sit";
+        st.air = p.air ?? 0;
+        st.lean = p.lean ?? 0;
+        const opacity = p.opacity ?? 1;
+        const visible = p.visible !== false && opacity > 0.005;
+        const shadowOp = p.shadowOpacity ?? opacity;
+        const list = tex[st.action + st.face] || tex.sit1;
+        const rate = RATE[st.action] || 1;
+        st.phase += stepDt * rate;
+        const frame = Math.floor((st.phase + seed) * list.length) % list.length;
+        material2.map = list[Math.max(0, frame % list.length)];
+        material2.rotation = p.rot ?? (st.action === "cuddle" ? -st.face * 0.12 * st.lean : 0);
+        material2.opacity = opacity;
+        material2.alphaTest = opacity < 0.98 ? 0.02 : 0.1;
+        cat.visible = visible;
+        const sx = p.squashX ?? 1;
+        const sy = p.squashY ?? 1;
+        cat.scale.set(W * sx, H * sy, 1);
+        const ground = p.flatGround ? 0 : surfaceHeight(st.x, st.z, t);
+        cat.position.set(st.x, ground + 0.03 + st.air, st.z);
+        const k = (1 - Math.min(1, st.air / 0.6) * 0.55) * shadowOp;
+        shadow.visible = visible && k > 0.005;
+        shadow.scale.set(1 - Math.min(1, st.air / 0.6) * 0.55, 1 - Math.min(1, st.air / 0.6) * 0.55, 1);
+        shadowMat.opacity = k;
+        shadow.position.set(st.x, ground + 0.02, st.z);
+        return visible && opacity > 0.25 ? [st.x, st.z] : [99, 99];
+      }
+      cat.visible = true;
+      material2.opacity = 1;
+      material2.alphaTest = 0.1;
+      shadow.visible = true;
+      const script = catState(white, t);
+      const target = env && (env.wand || env.lure);
+      const locked = !!(env && env.locked);
+      const finaleNear = !locked && t >= HEART.t0 - 0.6 && !target;
+      let rot = 0;
+      let squashX = 1, squashY = 1;
+
+      if (finaleNear && (st.mode === "roam" || st.mode === "celebrate")) {
+        st.mode = "script";
+      }
+
+      if (st.mode === "pet") {
+        st.timer -= stepDt;
+        st.action = "cuddle";
+        const bounce = Math.abs(Math.sin(st.timer * 7.5)) * Math.min(1, st.timer * 1.4);
+        st.air = bounce * 0.12;
+        st.lean = 0.85 * Math.min(1, st.timer * 1.6);
+        squashX = 1 + bounce * 0.06;
+        squashY = 1 - bounce * 0.04;
+        rot = -st.face * 0.11 * st.lean + Math.sin(animT * 26) * 0.025 * Math.min(1, st.timer);
+        if (st.timer <= 0) st.mode = locked ? "roam" : "script";
+      } else if (st.mode === "cuddle_pair") {
+        st.timer -= stepDt;
+        st.action = "cuddle";
+        st.air = 0;
+        st.lean = 0.95;
+        rot = -st.face * 0.14;
+        if (st.timer <= 0) st.mode = locked ? "roam" : "script";
+      } else if (st.mode === "pounce") {
+        st.leapT += stepDt / st.leapDur;
+        const u = Math.min(1, st.leapT);
+        const k = smooth(u) * 0.3 + u * 0.7;
+        st.x = st.leapFrom[0] + (st.leapTo[0] - st.leapFrom[0]) * k;
+        st.z = st.leapFrom[1] + (st.leapTo[1] - st.leapFrom[1]) * k;
+        st.action = "leap";
+        st.air = st.leapH * 4 * u * (1 - u);
+        rot = st.face * (0.38 - 0.76 * u);
+        if (u >= 1) {
+          st.air = 0;
+          if (env && env.onLand) env.onLand(st.x, st.z);
+          if (env && env.lure && Math.hypot(env.lure.x - st.x, env.lure.z - st.z) < 0.85) {
+            const res = env.onTouchLure ? env.onTouchLure(white, st.x, st.z) : (env.onCatch?.(white, st.x, st.z), "catch");
+            if (res === "bat") {
+              st.mode = "stalk";
+              st.timer = 0.2;
+            } else {
+              st.mode = "celebrate";
+              st.timer = 1.45;
+            }
+          } else {
+            st.mode = target ? "chase" : (locked ? "roam" : "script");
+          }
+        }
+      } else if (target) {
+        const [tx, tz] = clampToDial(target.x + (env.wand ? (white ? -0.35 : 0.35) : (white ? -0.16 : 0.16)), target.z + (white ? 0.08 : -0.12));
+        const dx = tx - st.x, dz = tz - st.z;
+        const dist = Math.hypot(dx, dz);
+        if (st.mode === "stalk") {
+          st.timer -= stepDt;
+          st.action = "crouch";
+          st.air = 0;
+          st.face = dx >= 0 ? 1 : -1;
+          if (st.timer <= 0) st.mode = "chase";
+        } else {
+          st.mode = "chase";
+          st.blend = 1;
+          if (dist < 1.15 && dist > 0.38 && !env.wand && (!env.lure || env.lure.air < 0.35)) {
+            startLeap(target.x, target.z, 0.44, 0.4);
+          } else if (dist > 0.26) {
+            const spd = dist > 1.35 ? 2.95 : 1.85;
+            const mv = Math.min(dist, spd * stepDt);
+            const [nx, nz] = clampToDial(st.x + dx / dist * mv, st.z + dz / dist * mv);
+            st.x = nx; st.z = nz;
+            st.face = dx >= 0 ? 1 : -1;
+            st.action = dist > 1.2 ? "run" : "walk";
+            st.air = 0;
+          } else {
+            if (env.lure && env.lure.air < 0.35) {
+              const res = env.onTouchLure ? env.onTouchLure(white, st.x, st.z) : (env.onCatch?.(white, st.x, st.z), "catch");
+              if (res === "bat") {
+                st.mode = "stalk";
+                st.timer = 0.22;
+              } else {
+                st.mode = "celebrate";
+                st.timer = 1.45;
+              }
+            } else {
+              st.action = "crouch";
+              st.air = 0;
+            }
+          }
+        }
+      } else if (st.mode === "summon") {
+        st.timer -= stepDt;
+        const dx = st.summonGoal[0] - st.x;
+        const dz = st.summonGoal[1] - st.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist < 0.28 || st.timer <= 0) {
+          st.mode = "celebrate";
+          st.timer = 1.2;
+          st.air = 0;
+          if (env && env.onSummonArrive) env.onSummonArrive(white, st.x, st.z);
+        } else {
+          const spd = dist > 1.2 ? 2.8 : 1.7;
+          const mv = Math.min(dist, spd * stepDt);
+          const [nx, nz] = clampToDial(st.x + (dx / dist) * mv, st.z + (dz / dist) * mv);
+          st.x = nx;
+          st.z = nz;
+          st.face = dx >= 0 ? 1 : -1;
+          st.action = dist > 1.1 ? "run" : "walk";
+          st.air = 0;
+        }
+      } else if (st.mode === "celebrate") {
+        st.timer -= stepDt;
+        st.action = "sit";
+        st.air = Math.abs(Math.sin(st.timer * 8)) * 0.07 * Math.min(1, st.timer);
+        if (st.timer <= 0) st.mode = locked ? "roam" : "script";
+      } else if (locked) {
+        st.mode = "roam";
+        st.blend = 1;
+        st.roamTimer -= stepDt;
+
+        // 指针好奇反应：鼠标轻轻靠近时转头看你，偶尔撒娇
+        const hoverPt = env && env.hover;
+        const hoverDist = hoverPt ? Math.hypot(hoverPt.x - st.x, hoverPt.z - st.z) : 99;
+        if (hoverPt && hoverDist < 2.15 && (st.roamPhase === "sit" || st.roamPhase === "crouch")) {
+          st.face = hoverPt.x >= st.x ? 1 : -1;
+          if (hoverDist < 1.25 && animT - st.lastCuriousAt > 7.5) {
+            st.lastCuriousAt = animT;
+            st.roamPhase = "crouch";
+            st.roamTimer = Math.max(st.roamTimer, 1.3);
+            if (env && env.onCurious) env.onCurious(white);
+          }
+        }
+
+        // 双猫偶遇贴贴：漫游时走到一起会自发贴贴一会儿
+        const other = env && env.otherPos;
+        if (
+          other &&
+          white &&
+          animT - st.lastPairAt > 15 &&
+          Math.hypot(other[0] - st.x, other[1] - st.z) < 0.88 &&
+          Math.random() < stepDt * 0.55
+        ) {
+          st.lastPairAt = animT;
+          if (env.onSpontaneousCuddle) env.onSpontaneousCuddle();
+        }
+
+        if (st.roamPhase === "sit" || st.roamPhase === "crouch") {
+          st.action = st.roamPhase;
+          st.air = 0;
+          if (st.roamTimer <= 0) {
+            if (t >= 25.2 && Math.random() < 0.65) {
+              // 玫瑰星尘尾声更喜欢在爱心附近活动
+              const [hx, hz] = heartPoint(1, white ? -1 : 1);
+              st.roamGoal = clampToDial(hx + (white ? -0.42 : 0.42) + (Math.random() - 0.5) * 0.4, hz - 0.25 + (Math.random() - 0.5) * 0.4);
+              st.roamPhase = "walk";
+              st.roamTimer = 3.5;
+            } else if (hoverPt && hoverDist < 3.4 && hoverDist > 0.9 && Math.random() < 0.45) {
+              // 偶尔好奇走近指针所在处
+              st.roamGoal = clampToDial(hoverPt.x + (white ? -0.35 : 0.35), hoverPt.z + (white ? 0.2 : -0.2));
+              st.roamPhase = "walk";
+              st.roamTimer = 3.0;
+            } else {
+              const a = Math.random() * Math.PI * 2;
+              const r = 1.9 + Math.random() * 2.9;
+              st.roamGoal = clampToDial(Math.cos(a) * r, Math.sin(a) * r);
+              st.roamPhase = Math.random() < 0.26 ? "run" : "walk";
+              st.roamTimer = 3.2 + Math.random() * 2.5;
+            }
+          }
+        } else {
+          const dx = st.roamGoal[0] - st.x, dz = st.roamGoal[1] - st.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist < 0.22 || st.roamTimer <= 0) {
+            st.roamPhase = Math.random() < 0.25 ? "crouch" : "sit";
+            st.roamTimer = 1.8 + Math.random() * 2.4;
+            st.action = st.roamPhase;
+            st.air = 0;
+          } else {
+            const spd = st.roamPhase === "run" ? 2.25 : 1.08;
+            const mv = Math.min(dist, spd * stepDt);
+            const [nx, nz] = clampToDial(st.x + dx / dist * mv, st.z + dz / dist * mv);
+            st.x = nx; st.z = nz;
+            st.face = dx >= 0 ? 1 : -1;
+            st.action = st.roamPhase;
+            st.air = 0;
+          }
+        }
+      } else {
+        st.mode = "script";
+        if (st.blend > 0.01) {
+          const dx = script.x - st.x, dz = script.z - st.z;
+          const dist = Math.hypot(dx, dz);
+          const pull = Math.min(1, stepDt * 3.8);
+          st.x += dx * pull;
+          st.z += dz * pull;
+          st.blend = Math.max(0, st.blend - stepDt * 1.4);
+          if (dist > 0.35) {
+            st.face = dx >= 0 ? 1 : -1;
+            st.action = dist > 1.2 ? "run" : "walk";
+            st.air = 0;
+          } else {
+            st.face = script.face;
+            st.action = script.action;
+            st.air = script.air;
+            st.lean = script.lean || 0;
+          }
+        } else {
+          st.x = script.x;
+          st.z = script.z;
+          st.face = script.face;
+          st.action = script.action;
+          st.air = script.air;
+          st.lean = script.lean || 0;
+        }
+        rot = st.action === "leap" ? st.face * (0.38 - 0.76 * script.u) : st.action === "cuddle" ? -st.face * 0.13 * (st.lean || 0) : 0;
+      }
+
+      const list = tex[st.action + st.face] || tex.sit1;
+      const rate = RATE[st.action] || 1;
+      st.phase += stepDt * rate;
+      const frame = st.mode === "script" && st.blend <= 0.01
+        ? Math.floor(((t - script.t0) * rate + seed) * list.length) % list.length
+        : Math.floor((st.phase + seed) * list.length) % list.length;
+      material2.map = list[Math.max(0, frame % list.length)];
+      material2.rotation = rot;
+      cat.scale.set(W * squashX, H * squashY, 1);
+      const ground = surfaceHeight(st.x, st.z, t);
+      cat.position.set(st.x, ground + 0.03 + st.air, st.z);
+      const k = 1 - Math.min(1, st.air / 0.6) * 0.55;
+      shadow.scale.set(k, k, 1);
+      shadowMat.opacity = k;
+      shadow.position.set(st.x, ground + 0.02, st.z);
+      return [st.x, st.z];
+    }
+  };
+}

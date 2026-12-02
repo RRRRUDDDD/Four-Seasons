@@ -1,0 +1,1288 @@
+import * as THREE from "three";
+import { mulberry32, smooth } from "../engine/util.js";
+import { placeOrbitCamera } from "../engine/timing.js";
+import {
+  DURATION,
+  HUB,
+  RADIUS,
+  SEASON_GLSL,
+  SWEEPS,
+  TAU,
+  TL,
+  camAt,
+  fronts,
+  getHandAngle,
+  getSeasonName,
+  palette
+} from "./constants.js";
+import { makeGalaxy, makeVignette } from "./sky.js";
+import { makeDial, makeHand } from "./dial.js";
+import { makeBlossoms, makeGrass, makeWeather } from "./grass.js";
+import { makeSnow, snowHeight } from "./snow.js";
+import { TREE, makeWillow } from "./willow.js";
+import { makeMeteors } from "./meteors.js";
+import { makeButterflies } from "./butterflies.js";
+import { catState, clampToDial, makeCat } from "./cats.js";
+import { makeEnding } from "./ending.js";
+import { createFXOverlay } from "./fxOverlay.js";
+
+const WHITE_PET_LINES = ["喵~", "呼噜呼噜", "好舒服呀", "蹭蹭 ♥", "贴贴~", "再摸摸!"];
+const BLACK_PET_LINES = ["咪呜~", "呼噜…", "勉强给你摸 ♥", "贴贴", "尾巴翘起来了", "好痒~"];
+const CATCH_LINES = ["抓到了!", "扑中啦 ✨", "哼哼~", "好玩!"];
+const BAT_LINES = ["啪! 弹走啦", "看我的!", "接球~", "嘿呀 ✨"];
+const CURIOUS_LINES = ["喵?", "要摸摸吗?", "在看我呀~", "来玩嘛 ✨"];
+const SUMMON_LINES = ["来啦!", "跑过来啦~", "等等我!", "蹭过来 ♥"];
+const WIND_LINES = {
+  spring: ["花瓣飘过来啦 🌸", "好香的春风~"],
+  summer: ["萤火虫亮啦 ✨", "晚风好凉快"],
+  autumn: ["接住落叶! 🍂", "起秋风啦~"],
+  winter: ["下雪啦 ❄️", "雪花凉凉的!", "星尘落下来了 ✨", "好美的夜空 ♥"]
+};
+
+const pickRandom = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const SPRING_TARGET_T = 2.85;
+const SPRING_PHASE = (SPRING_TARGET_T - SWEEPS[0]) / (SWEEPS[1] - SWEEPS[0]);
+const INTRO_SPRING_START = 11.3;
+const INTRO_SPRING_DUR = 1.9;
+const INTRO_CAT_SETTLE = [
+  { x: 0.62, z: 2.42, face: 1 },
+  { x: 1.62, z: 2.32, face: -1 }
+];
+
+function thawMaskJS(phase, thaw, thawStart = 0) {
+  if (thaw <= 0.0001) return 0;
+  const relPhase = (((phase - thawStart) % 1) + 1) % 1;
+  const head = thaw * 0.98;
+  const edge = smooth((head - relPhase + 0.02) / 0.14);
+  const startEdge = smooth(relPhase / 0.045);
+  const finish = smooth((thaw - 0.86) / 0.14);
+  return Math.max(edge * (startEdge + (1 - startEdge) * finish), finish) * smooth(thaw / 0.06);
+}
+
+// C1 连续 Hermite 曲线：初速度精确衔接冬季扫盘速度，末速度柔和归零
+function springReturnEase(u) {
+  const t = Math.max(0, Math.min(1, u));
+  return 1.28 * t + 0.44 * t * t - 0.72 * t * t * t;
+}
+
+function create(stage, opts) {
+  const { scene, shared, camera } = stage;
+  const rand = mulberry32(92108);
+  const angle = { value: 0 };
+
+  const uniforms = {
+    uTime: shared.uTime,
+    uAnimTime: shared.uAnimTime,
+    uScale: shared.uScale,
+    uAngle: angle,
+    uCats: { value: new THREE.Vector4() },
+    uTrail: { value: Array.from({ length: 64 }, () => new THREE.Vector2(99, 99)) },
+    uTextMask: { value: null },
+    uTextBox: { value: new THREE.Vector4() },
+    uPenX: { value: -99 },
+    uCursor: { value: new THREE.Vector3(99, 0, 99) },
+    uBurst: { value: new THREE.Vector4(99, 99, 0, 0) },
+    uGustBoost: { value: 0 },
+    uSnowForce: { value: 0 },
+    uDialReveal: { value: 1 },
+    uWillowReveal: { value: 1 },
+    uThaw: { value: 0 },
+    uThawStart: { value: 0 },
+    uStart: { value: new THREE.Vector4(...SWEEPS.slice(0, -1)) },
+    uPeriods: { value: new THREE.Vector4(...SWEEPS.slice(0, -1).map((t, i) => SWEEPS[i + 1] - t)) }
+  };
+
+  const sky = makeGalaxy(scene, shared.uAnimTime);
+  const skyAspect = sky.aspect;
+  makeVignette(scene);
+
+  const dbg = typeof location !== "undefined" ? new URLSearchParams(location.search) : new URLSearchParams();
+  const meteors = dbg.get("nomet")
+    ? { aspect: {}, height: {}, setVisible() {} }
+    : makeMeteors(scene, shared, mulberry32(4411));
+  const flies = dbg.get("nofly")
+    ? { update() {}, getWorldPositions: () => [], scatter() {} }
+    : makeButterflies(scene);
+
+  scene.add(new THREE.HemisphereLight("#e3edfa", "#494735", 1.53));
+  const sun = new THREE.DirectionalLight("#fff0c5", 2.25);
+  sun.position.set(-4.2, 8.5, 6);
+  scene.add(sun);
+  const rim = new THREE.DirectionalLight("#b5ccff", 1.27);
+  rim.position.set(3.7, 5, -5.8);
+  scene.add(rim);
+
+  const hub = makeDial(scene, uniforms);
+  const snowCap = makeSnow(scene, uniforms, SEASON_GLSL, RADIUS, HUB);
+  const grass = makeGrass(scene, uniforms, rand);
+  const blades = grass.count;
+  const blossoms = makeBlossoms(scene, uniforms, rand);
+  const weather = makeWeather(scene, uniforms, rand);
+  const hand = makeHand(scene);
+  const tree = makeWillow(scene, uniforms, mulberry32(7731), {
+    release: fronts.map((front) => front(...TREE)),
+    fadeAt: TL.fade
+  });
+
+  const endCam = camera.clone();
+  endCam.aspect = opts.portrait ? 9 / 16 : 16 / 9;
+  endCam.fov = opts.portrait ? 56 : 33;
+  placeOrbitCamera(endCam, camAt(21.5), opts.portrait);
+  const ending = makeEnding(scene, uniforms, mulberry32(6203), {
+    groundY: (x, z) => snowHeight(x, z, 1, RADIUS, HUB),
+    camera: endCam
+  });
+
+  function catSurface(x, z, t) {
+    const phase = (((Math.atan2(z, x) % TAU) + TAU) % TAU) / TAU;
+    const thawed = thawMaskJS(phase, uniforms.uThaw.value, uniforms.uThawStart.value);
+    const weight = smooth((t - fronts[3](x, z) - 0.7) / 2.1) * (1 - thawed);
+    return snowHeight(x, z, weight, RADIUS, HUB) - 0.07 * weight;
+  }
+
+  const cats = [makeCat(scene, true, catSurface), makeCat(scene, false, catSurface)];
+  const liveTrail = [[], []];
+  const userSnowTrail = [];
+  let lastTrailT = -1;
+  let seasonLocked = true;
+  let lastT = 0;
+  let lastAnimT = 0;
+
+  const camOff = { az: 0, dist: 0, camY: 0 };
+  const camTarget = { az: 0, dist: 0, camY: 0 };
+  const parallax = { az: 0, y: 0, targetAz: 0, targetY: 0 };
+  const hover = { active: false, x: 99, z: 99, strength: 0, hitType: null, catIndex: -1 };
+  const burst = { x: 99, z: 99, r: 0, strength: 0 };
+  let gustBoost = 0;
+  let handGlow = 0;
+  let hubGlow = 0;
+  let welcomeGlow = 0;
+  let flowIntensity = 0;
+  let dialGrabbed = false;
+  let activeLure = null;
+  const wandState = { active: false, x: 0, z: 0, trail: [] };
+  let onEventCb = null;
+  let introState = null;
+  let introExit = null;
+  let introVisual = null;
+  let introFxMarks = {};
+  let springWrap = null;
+  const lastReveal = { skyRev: 1, dialRev: 1, handRev: 1, willowRev: 1 };
+  const lastCamLook = new THREE.Vector3(0, 1.35, 0);
+  const lastCatIntroPoses = [null, null];
+
+  function applyWorldReveal(skyRev, dialRev, handRev, willowRev, worldVis, endingVis = true) {
+    lastReveal.skyRev = skyRev;
+    lastReveal.dialRev = dialRev;
+    lastReveal.handRev = handRev;
+    lastReveal.willowRev = willowRev;
+    sky.reveal.value = skyRev;
+    uniforms.uDialReveal.value = dialRev;
+    uniforms.uWillowReveal.value = willowRev;
+    hub.userData.setReveal?.(dialRev);
+    hand.userData.setReveal?.(handRev);
+    grass.setVisible(worldVis);
+    blossoms.setVisible(worldVis);
+    weather.setVisible(worldVis);
+    snowCap.setVisible(worldVis);
+    tree.setVisible(willowRev > 0.005);
+    meteors.setVisible(skyRev > 0.15);
+    ending.setVisible(endingVis);
+  }
+
+  function computeIntroChoreography(state, animT) {
+    if (state.mode === "idle") {
+      const bx = 0.45;
+      const bz = 2.35;
+      return {
+        skyRev: 0,
+        dialRev: 0,
+        handRev: 0,
+        willowRev: 0,
+        worldVis: false,
+        endingVis: false,
+        thaw: 0,
+        overrideAngle: null,
+        camSpringBlend: 0,
+        camBlend: 0,
+        voidCam: {
+          pos: [bx + Math.sin(animT * 0.35) * 0.14, 2.74 + Math.sin(animT * 0.5) * 0.035, 9.75],
+          posPortrait: [bx + Math.sin(animT * 0.35) * 0.11, 3.14 + Math.sin(animT * 0.5) * 0.035, 11.4],
+          look: [bx, 0.53, bz]
+        },
+        whitePose: { visible: false, opacity: 0, x: -1.95, z: bz, face: 1, action: "sit", flatGround: true },
+        blackPose: { visible: true, opacity: 1, shadowOpacity: 0.28, x: bx, z: bz, face: -1, action: "sit", flatGround: true },
+        visual: {
+          voidAura: 1,
+          blackPos: [bx, 0.04, bz],
+          whitePortal: 0,
+          whiteGlow: 0,
+          bloomWave: 0,
+          springFlash: 0
+        }
+      };
+    }
+
+    const it = Math.max(0, state.time || 0);
+    const bz = 2.35;
+
+    // 1. 小白演出轨迹
+    const whiteOpacity = smooth((it - 2.0) / 0.85);
+    let wx = -1.95;
+    let wz = bz;
+    let wAction = "sit";
+    let wFace = 1;
+    let wAir = 0;
+    let wLean = 0;
+
+    if (it >= 2.7 && it < 4.4) {
+      const u = smooth((it - 2.7) / 1.7);
+      wx = -1.95 + (-0.06 - -1.95) * u;
+      wz = bz + Math.sin(u * Math.PI) * 0.12;
+      wAction = "walk";
+      wFace = 1;
+    } else if (it >= 4.4 && it < 5.75) {
+      wx = -0.06;
+      wz = 2.38;
+      wAction = "cuddle";
+      wFace = 1;
+      wLean = smooth((it - 4.4) / 0.35);
+    } else if (it >= 5.75 && it < 6.25) {
+      const u = (it - 5.75) / 0.5;
+      wx = -0.06 + (0.28 - -0.06) * smooth(u);
+      wz = 2.38 + (2.46 - 2.38) * smooth(u);
+      wAction = "leap";
+      wFace = 1;
+      wAir = 0.38 * 4 * u * (1 - u);
+    } else if (it >= 6.25 && it < 8.6) {
+      const u = smooth((it - 6.25) / 2.35);
+      wx = 0.28 + (0.62 - 0.28) * u;
+      wz = 2.46 + (2.42 - 2.46) * u;
+      wAction = u < 0.7 ? "walk" : "sit";
+      wFace = 1;
+    } else if (it >= 8.6) {
+      wx = 0.62;
+      wz = 2.42;
+      wAction = it > 9.9 && it < 10.6 ? "crouch" : "sit";
+      wFace = 1;
+    }
+
+    // 2. 小黑演出轨迹
+    let bx = 0.45;
+    let bZ = bz;
+    let bAction = "sit";
+    let bFace = -1;
+    let bAir = 0;
+    let bLean = 0;
+
+    if (it >= 1.55 && it < 2.65) {
+      bAction = "crouch";
+      bFace = -1;
+    } else if (it >= 2.65 && it < 3.12) {
+      const u = (it - 2.65) / 0.47;
+      bx = 0.45 + (0.58 - 0.45) * smooth(u);
+      bAction = "leap";
+      bFace = -1;
+      bAir = 0.26 * 4 * u * (1 - u);
+    } else if (it >= 3.12 && it < 3.45) {
+      bx = 0.58;
+      bAction = "crouch";
+      bFace = -1;
+    } else if (it >= 3.45 && it < 4.4) {
+      const u = smooth((it - 3.45) / 0.95);
+      bx = 0.58 + (0.38 - 0.58) * u;
+      bZ = bz + 0.03 * u;
+      bAction = "walk";
+      bFace = -1;
+    } else if (it >= 4.4 && it < 5.85) {
+      bx = 0.38;
+      bZ = 2.38;
+      bAction = "cuddle";
+      bFace = -1;
+      bLean = smooth((it - 4.4) / 0.35);
+    } else if (it >= 5.85 && it < 8.6) {
+      const u = smooth((it - 5.85) / 2.75);
+      bx = 0.38 + (1.62 - 0.38) * u;
+      bZ = 2.38 + (2.32 - 2.38) * u;
+      bAction = u < 0.78 ? "walk" : "sit";
+      bFace = u < 0.78 ? 1 : -1;
+    } else if (it >= 8.6 && it < 9.12) {
+      const u = (it - 8.6) / 0.52;
+      bx = 1.62 - 0.14 * Math.sin(u * Math.PI);
+      bZ = 2.32;
+      bAction = "leap";
+      bFace = -1;
+      bAir = 0.32 * 4 * u * (1 - u);
+    } else if (it >= 9.12) {
+      bx = 1.62;
+      bZ = 2.32;
+      bAction = "sit";
+      bFace = -1;
+    }
+
+    // 3. 世界苏醒进度
+    const skyRev = smooth((it - 4.75) / 1.85);
+    const dialRev = smooth((it - 4.82) / 1.6);
+    const handRev = smooth((it - 5.1) / 1.0);
+    const willowRev = smooth((it - 5.2) / 1.85);
+    const worldVis = it >= 4.82;
+
+    // 4. 冬去春来顺时针融雪回春进度（无缝衔接到可交互初春）
+    const springU = it >= INTRO_SPRING_START ? Math.min(1, (it - INTRO_SPRING_START) / INTRO_SPRING_DUR) : 0;
+    const springEase = springU > 0 ? springReturnEase(springU) : 0;
+
+    // 5. 镜头平滑运镜：虚无中聚焦小黑（与 idle 首帧完全连续）-> 向左平移迎接小白 -> 相遇后拉远至全景
+    const idleSwayFade = 1 - smooth((it - 4.4) / 1.2);
+    const panLeft = smooth((it - 1.1) / 1.65) * (1 - smooth((it - 3.6) / 1.3));
+    const lookX = 0.45 - 0.85 * panLeft - 0.28 * smooth((it - 3.4) / 1.1);
+    const camBlend = smooth((it - 4.9) / 2.9);
+
+    // 6. 光影氛围参数
+    const voidAura = 1 - smooth((it - 4.7) / 1.15);
+    const whitePortal = smooth((it - 1.7) / 0.65) * (1 - smooth((it - 2.85) / 1.25));
+    const whiteGlow = whiteOpacity * (1 - smooth((it - 5.0) / 1.5));
+    const bloomWave = it >= 4.75 && it <= 6.65 ? (it - 4.75) / 1.9 : 0;
+    const springFlash =
+      springU > 0 && springU < 0.78 ? Math.sin(Math.min(1, springU / 0.78) * Math.PI) * 0.65 : 0;
+
+    // 7. 触发关键节点的粒子特效（每项仅触发一次）
+    if (it >= 2.0 && !introFxMarks.whiteAppear) {
+      introFxMarks.whiteAppear = true;
+      fx.addRipple(-1.95, 0.08, bz, "rgba(255,226,162,1)", 64);
+      fx.addHearts(-1.95, 0.45, bz, 6, "warm");
+    }
+    if (it >= 2.68 && !introFxMarks.blackNotice) {
+      introFxMarks.blackNotice = true;
+      fx.addRipple(0.45, 0.08, bz, "rgba(156,204,255,0.9)", 42);
+    }
+    const stepTimes = [2.95, 3.35, 3.75, 4.12];
+    stepTimes.forEach((st, idx) => {
+      const key = `step${idx}`;
+      if (it >= st && !introFxMarks[key]) {
+        introFxMarks[key] = true;
+        fx.addRipple(wx, 0.06, wz, "rgba(255,224,158,0.85)", 32);
+      }
+    });
+    if (it >= 4.48 && !introFxMarks.reunion) {
+      introFxMarks.reunion = true;
+      fx.addHearts(0.16, 0.68, 2.38, 12, "warm");
+      fx.addRipple(0.16, 0.08, 2.38, "rgba(255,224,162,1)", 68);
+    }
+    if (it >= 4.78 && !introFxMarks.worldAwaken) {
+      introFxMarks.worldAwaken = true;
+      triggerBurst(0.16, 2.38, 1.45);
+      fx.addRipple(0.16, 0.14, 2.38, "rgba(255,232,172,1)", 92);
+    }
+    if (it >= 5.75 && !introFxMarks.spring) {
+      introFxMarks.spring = true;
+      fx.spawnSeasonal(0, 1.2, 1.0, 22, 3.2, 2.85, { lifeScale: 0.56 });
+    }
+    if (it >= 7.08 && !introFxMarks.summer) {
+      introFxMarks.summer = true;
+      fx.spawnSeasonal(0, 1.1, 1.0, 22, 3.4, 8.2, { lifeScale: 0.54 });
+    }
+    if (it >= 8.45 && !introFxMarks.autumnEarly) {
+      introFxMarks.autumnEarly = true;
+      fx.spawnSeasonal(1.65, 0.72, 2.65, 9, 1.1, 14.2, { lifeScale: 0.56 });
+    }
+    if (it >= 9.05 && !introFxMarks.autumnWillow) {
+      introFxMarks.autumnWillow = true;
+      gustBoost = Math.max(gustBoost, 0.58);
+      fx.spawnSeasonal(TREE[0] + 0.5, 2.2, TREE[1] + 0.3, 22, 2.2, 14.2, { lifeScale: 0.54 });
+    }
+    if (it >= 9.95 && !introFxMarks.winter) {
+      introFxMarks.winter = true;
+      fx.spawnSeasonal(0, 1.9, 0.8, 28, 3.8, 20.4, { lifeScale: 0.58 });
+    }
+    if (it >= INTRO_SPRING_START + 0.05 && !introFxMarks.springReturn) {
+      introFxMarks.springReturn = true;
+      triggerBurst(0, 0, 1.15);
+      fx.addRipple(0, 0.26, 0, "rgba(255,232,172,0.95)", 72);
+      fx.spawnSeasonal(0, 1.0, 0.4, 24, 3.0, SPRING_TARGET_T, { lifeScale: 0.72 });
+    }
+
+    const flatGround = it < 5.35;
+    const shadowFade = 0.28 + 0.72 * dialRev;
+
+    return {
+      skyRev,
+      dialRev,
+      handRev,
+      willowRev,
+      worldVis,
+      endingVis: false,
+      thaw: springEase,
+      overrideAngle: springU > 0 ? springEase * SPRING_PHASE * TAU : null,
+      camSpringBlend: springU > 0 ? smooth(springU) : 0,
+      camBlend,
+      voidCam: {
+        pos: [
+          lookX + Math.sin(animT * 0.35) * 0.14 * idleSwayFade,
+          2.74 + Math.sin(animT * 0.5) * 0.035 * idleSwayFade,
+          9.75
+        ],
+        posPortrait: [
+          lookX + Math.sin(animT * 0.35) * 0.11 * idleSwayFade,
+          3.14 + Math.sin(animT * 0.5) * 0.035 * idleSwayFade,
+          11.4
+        ],
+        look: [lookX, 0.53, bz]
+      },
+      whitePose: {
+        visible: whiteOpacity > 0.005,
+        opacity: whiteOpacity,
+        shadowOpacity: whiteOpacity * shadowFade,
+        x: wx,
+        z: wz,
+        face: wFace,
+        action: wAction,
+        air: wAir,
+        lean: wLean,
+        flatGround
+      },
+      blackPose: {
+        visible: true,
+        opacity: 1,
+        shadowOpacity: shadowFade,
+        x: bx,
+        z: bZ,
+        face: bFace,
+        action: bAction,
+        air: bAir,
+        lean: bLean,
+        flatGround
+      },
+      visual: {
+        voidAura,
+        blackPos: [bx, 0.04, bZ],
+        whitePortal,
+        whitePortalPos: [-1.95, 0.38, bz],
+        whiteGlow,
+        whitePos: [wx, 0.04, wz],
+        bloomWave,
+        bloomPos: [0.16, 0.12, 2.38],
+        springFlash
+      }
+    };
+  }
+
+  function computeIntroExitFrame(exit, stepDt) {
+    exit.elapsed = Math.min(exit.duration, exit.elapsed + stepDt);
+    const u = Math.min(1, exit.elapsed / Math.max(0.001, exit.duration));
+    const e = smooth(u);
+    const revE = smooth(u / 0.85);
+    const fadeOut = 1 - smooth(u / 0.55);
+
+    const makeCatPose = (c) => {
+      const x = c.x + (c.targetX - c.x) * e;
+      const z = c.z + (c.targetZ - c.z) * e;
+      const distLeft = Math.hypot(c.targetX - x, c.targetZ - z);
+      const moving = distLeft > 0.14 && u < 0.84;
+      return {
+        visible: true,
+        opacity: c.opacity + (1 - c.opacity) * smooth(u / 0.72),
+        shadowOpacity: c.shadowOpacity + (1 - c.shadowOpacity) * e,
+        x,
+        z,
+        face: moving ? (c.targetX >= x ? 1 : -1) : c.targetFace,
+        action: moving ? "walk" : "sit",
+        air: c.air * (1 - smooth(u / 0.42)),
+        lean: c.lean * (1 - smooth(u / 0.42)),
+        flatGround: false
+      };
+    };
+
+    const vis = exit.fromVisual
+      ? {
+          ...exit.fromVisual,
+          voidAura: (exit.fromVisual.voidAura || 0) * fadeOut,
+          whitePortal: (exit.fromVisual.whitePortal || 0) * fadeOut,
+          whiteGlow: (exit.fromVisual.whiteGlow || 0) * fadeOut,
+          bloomWave: 0,
+          springFlash: (exit.fromVisual.springFlash || 0) * fadeOut
+        }
+      : null;
+
+    return {
+      skyRev: exit.fromReveal.skyRev + (1 - exit.fromReveal.skyRev) * revE,
+      dialRev: exit.fromReveal.dialRev + (1 - exit.fromReveal.dialRev) * revE,
+      handRev: exit.fromReveal.handRev + (1 - exit.fromReveal.handRev) * revE,
+      willowRev: exit.fromReveal.willowRev + (1 - exit.fromReveal.willowRev) * revE,
+      worldVis: true,
+      endingVis: false,
+      thaw: exit.needsThaw ? exit.fromThaw + (1 - exit.fromThaw) * e : 0,
+      effectiveT: exit.needsThaw ? exit.fromT : exit.fromT + (exit.targetT - exit.fromT) * e,
+      overrideAngle: exit.fromAngle + exit.angleDelta * e,
+      camBlend: e,
+      exitCam: {
+        fromPos: exit.fromCamPos,
+        fromLook: exit.fromCamLook
+      },
+      whitePose: makeCatPose(exit.fromCats[0]),
+      blackPose: makeCatPose(exit.fromCats[1]),
+      visual: vis
+    };
+  }
+
+  function project3D(x, y, z, W, H) {
+    const v = new THREE.Vector3(x, y, z).project(camera);
+    if (v.z > 1.05 || v.z < -1.05) return null;
+    return { x: (v.x * 0.5 + 0.5) * W, y: (-v.y * 0.5 + 0.5) * H, z: v.z };
+  }
+
+  const fx = createFXOverlay({
+    project3D,
+    getCatWorldPos: (idx) => cats[idx].getWorldPos(),
+    getGustBoost: () => gustBoost
+  });
+
+  function screenRay(nx, ny) {
+    camera.updateMatrixWorld();
+    const origin = camera.position;
+    const dir = new THREE.Vector3(nx, ny, 0.5).unproject(camera).sub(origin).normalize();
+    return { origin, dir };
+  }
+
+  function rayToDial(nx, ny, y = 0.22) {
+    const { origin, dir } = screenRay(nx, ny);
+    if (Math.abs(dir.y) < 1e-4) return null;
+    const s = (y - origin.y) / dir.y;
+    if (s <= 0) return null;
+    return { x: origin.x + dir.x * s, y, z: origin.z + dir.z * s };
+  }
+
+  function getDialAngleAt(nx, ny) {
+    const pt = rayToDial(nx, ny, 0.24);
+    if (!pt) return null;
+    return Math.atan2(pt.z, pt.x);
+  }
+
+  function hitTest(nx, ny, W, H) {
+    camera.updateMatrixWorld();
+    const px = (nx * 0.5 + 0.5) * W;
+    const py = (-ny * 0.5 + 0.5) * H;
+    const hitR = Math.max(46, Math.min(W, H) * 0.068);
+
+    // 1. 飘浮孔明灯
+    const lanternIdx = fx.hitTestLantern(px, py, W, H);
+    if (lanternIdx >= 0) return { type: "lantern", lanternIndex: lanternIdx };
+
+    // 2. 双猫
+    let bestCat = -1;
+    let bestDist = hitR;
+    cats.forEach((cat, idx) => {
+      const [cx, cy, cz] = cat.getWorldPos();
+      const scr = project3D(cx, cy + 0.42, cz, W, H);
+      if (!scr) return;
+      const d = Math.hypot(scr.x - px, scr.y - py);
+      if (d < bestDist) {
+        bestDist = d;
+        bestCat = idx;
+      }
+    });
+    if (bestCat >= 0) return { type: "cat", catIndex: bestCat };
+
+    // 3. 蝴蝶
+    const bPos = flies.getWorldPositions();
+    const bHitR = Math.max(28, Math.min(W, H) * 0.042);
+    for (let i = 0; i < bPos.length; i++) {
+      if (!bPos[i]) continue;
+      const bScr = project3D(bPos[i][0], bPos[i][1], bPos[i][2], W, H);
+      if (bScr && Math.hypot(bScr.x - px, bScr.y - py) < bHitR) {
+        return { type: "butterfly", butterflyIndex: i, pos: bPos[i] };
+      }
+    }
+
+    // 4. 左侧垂柳
+    const treeScr = project3D(TREE[0] + 0.3, 2.35, TREE[1] - 0.1, W, H);
+    if (treeScr) {
+      const treeR = Math.max(66, Math.min(W, H) * 0.13);
+      if (Math.hypot(treeScr.x - px, treeScr.y - py) < treeR) return { type: "willow" };
+    }
+
+    // 5. 表盘中心金轴、麦穗指针、外圈刻度环、草坪/雪地
+    const pt = rayToDial(nx, ny, lastT >= TL.winter && uniforms.uThaw.value < 0.5 ? 0.36 : 0.2);
+    if (pt) {
+      const r = Math.hypot(pt.x, pt.z);
+      if (r <= HUB + 0.16) {
+        return { type: "hub", point: pt };
+      }
+      const ptAng = Math.atan2(pt.z, pt.x);
+      const angDiff = Math.abs(Math.atan2(Math.sin(ptAng - angle.value), Math.cos(ptAng - angle.value)));
+      if (r >= HUB * 0.9 && r <= RADIUS + 0.78 && angDiff < 0.24 && r * Math.sin(angDiff) < 0.72) {
+        return { type: "hand", point: pt, angle: ptAng };
+      }
+      if (r >= RADIUS - 0.16 && r <= RADIUS + 0.85) {
+        return { type: "bezel", point: pt, angle: ptAng };
+      }
+      if (r <= RADIUS) {
+        return { type: "dial", point: pt };
+      }
+    }
+
+    return { type: "sky", uv: [(nx + 1) * 0.5, (ny + 1) * 0.5] };
+  }
+
+  function triggerBurst(x, z, strength = 1.0) {
+    burst.x = x;
+    burst.z = z;
+    burst.r = 0.05;
+    burst.strength = strength;
+  }
+
+  function pushUserSnowMark(x, z) {
+    if (lastT < TL.winter + 0.4 || uniforms.uThaw.value > 0.35) return;
+    const prev = userSnowTrail[userSnowTrail.length - 1];
+    if (!prev || Math.hypot(prev[0] - x, prev[1] - z) > 0.19) {
+      userSnowTrail.push([x, z]);
+      if (userSnowTrail.length > 20) userSnowTrail.shift();
+    }
+  }
+
+  function petCat(idx) {
+    const cat = cats[idx];
+    if (!cat) return null;
+    const res = cat.pet(lastAnimT);
+    fx.addHearts(res.x, res.y, res.z, res.ecstatic ? 12 : 6, idx === 0 ? "warm" : "blue");
+    fx.addRipple(res.x, res.y - 0.5, res.z, idx === 0 ? "rgba(255,212,158,1)" : "rgba(156,204,255,1)", 40);
+    fx.addBubble(
+      idx,
+      res.ecstatic ? "开心起飞! ✨" : pickRandom(idx === 0 ? WHITE_PET_LINES : BLACK_PET_LINES),
+      2.1
+    );
+    triggerBurst(res.x, res.z, res.ecstatic ? 1.15 : 0.65);
+
+    const other = cats[1 - idx];
+    const [ox, oy, oz] = other.getWorldPos();
+    const d = Math.hypot(ox - res.x, oz - res.z);
+    let twinCuddle = false;
+    if (d < 1.5 && !res.ecstatic) {
+      cat.cuddleWith(ox, 3.4);
+      other.cuddleWith(res.x, 3.4);
+      fx.addHearts((res.x + ox) * 0.5, Math.max(res.y, oy + 0.65), (res.z + oz) * 0.5, 11, "warm");
+      fx.addBubble(1 - idx, "贴贴 ♥", 2.4);
+      twinCuddle = true;
+    }
+    return { ...res, twinCuddle };
+  }
+
+  function dropLure(x, z) {
+    const [cx, cz] = clampToDial(x, z);
+    const gy = catSurface(cx, cz, lastT);
+    activeLure = {
+      x: cx,
+      y: gy + 0.24,
+      z: cz,
+      vx: 0,
+      vz: 0,
+      air: 0.72,
+      vzAir: 0.4,
+      bouncesLeft: Math.random() < 0.65 ? 2 : 1,
+      age: 0,
+      maxAge: 10.5,
+      trail: []
+    };
+    triggerBurst(cx, cz, 1.0);
+    pushUserSnowMark(cx, cz);
+    fx.addRipple(cx, gy + 0.08, cz, "rgba(255,222,148,1)", 48);
+    fx.spawnSeasonal(cx, gy + 0.25, cz, 16, 0.55, lastT);
+    cats.forEach((c) => c.noticeLure(cx, cz));
+    return { x: cx, z: cz };
+  }
+
+  function batLure(fromX, fromZ) {
+    if (!activeLure) return;
+    const angleToCenter = Math.atan2(-fromZ, -fromX) + (Math.random() - 0.5) * 1.45;
+    const dist = 2.0 + Math.random() * 1.9;
+    const [nx, nz] = clampToDial(fromX + Math.cos(angleToCenter) * dist, fromZ + Math.sin(angleToCenter) * dist);
+    const flightTime = 0.68;
+    activeLure.vx = (nx - activeLure.x) / flightTime;
+    activeLure.vz = (nz - activeLure.z) / flightTime;
+    activeLure.air = 0.05;
+    activeLure.vzAir = 2.75;
+    activeLure.bouncesLeft -= 1;
+    activeLure.age = Math.min(activeLure.age, 3.2);
+    cats.forEach((c) => c.noticeLure(nx, nz));
+  }
+
+  function callCats(targetX, targetZ) {
+    let tx = targetX;
+    let tz = targetZ;
+    if (typeof tx !== "number" || typeof tz !== "number") {
+      tx = 0.25;
+      tz = 2.85;
+    }
+    const [cx, cz] = clampToDial(tx, tz);
+    const gy = catSurface(cx, cz, lastT);
+    cats[0].summonTo(cx - 0.42, cz + 0.06);
+    cats[1].summonTo(cx + 0.42, cz - 0.06);
+    fx.addBubble(0, pickRandom(SUMMON_LINES), 1.9);
+    fx.addBubble(1, pickRandom(SUMMON_LINES), 1.9);
+    fx.addRipple(cx, gy + 0.08, cz, "rgba(255,204,224,1)", 56);
+    fx.addHearts(cx, gy + 0.5, cz, 6, "warm");
+    triggerBurst(cx, cz, 0.85);
+  }
+
+  function pokeButterfly(idx) {
+    const positions = flies.getWorldPositions();
+    const pos = positions[idx];
+    flies.scatter(idx);
+    if (pos) {
+      fx.spawnSeasonal(pos[0], pos[1], pos[2], 14, 0.45, lastT);
+      fx.addRipple(pos[0], pos[1], pos[2], "rgba(255,244,196,1)", 34);
+    }
+  }
+
+  function tapLantern(idx) {
+    const txt = fx.tapLantern(idx);
+    if (txt) fx.addBubble(Math.random() < 0.5 ? 0 : 1, "星愿升空 ✨", 1.8);
+    return txt;
+  }
+
+  function pulseHub(tForParticles = lastT) {
+    triggerBurst(0, 0, 1.35);
+    fx.addRipple(0, 0.26, 0, "rgba(255,228,156,1)", 72);
+    fx.spawnSeasonal(0, 0.9, 0, 26, 2.2, tForParticles);
+  }
+
+  function spawnHandSparks(t = lastT) {
+    const r = RADIUS * 0.94;
+    const x = Math.cos(angle.value) * r;
+    const z = Math.sin(angle.value) * r;
+    fx.spawnSeasonal(x, 0.55, z, 3, 0.35, t);
+  }
+
+  function shakeWillow(power = 1.15) {
+    gustBoost = Math.min(2.2, gustBoost + power);
+    fx.spawnSeasonal(TREE[0] + 0.4, 2.5, TREE[1] + 0.2, 34, 1.85, lastT);
+    fx.addRipple(TREE[0] + 0.4, 0.6, TREE[1] + 0.2, "rgba(218,244,195,0.9)", 52);
+    triggerBurst(TREE[0] + 0.8, TREE[1] + 0.8, 0.9);
+    cats.forEach((c) => c.reactWind());
+    if (Math.random() < 0.72) {
+      const s = getSeasonName(lastT);
+      fx.addBubble(Math.random() < 0.5 ? 0 : 1, pickRandom(WIND_LINES[s] || WIND_LINES.spring), 2.0);
+    }
+  }
+
+  function triggerWind() {
+    gustBoost = Math.min(2.4, gustBoost + 1.45);
+    fx.spawnSeasonal(TREE[0] + 0.5, 2.2, TREE[1] + 0.3, 28, 2.0, lastT);
+    fx.spawnSeasonal(0, 1.4, 0.6, 26, 3.8, lastT);
+    cats.forEach((c) => c.reactWind());
+    const s = getSeasonName(lastT);
+    fx.addBubble(Math.random() < 0.5 ? 0 : 1, pickRandom(WIND_LINES[s] || WIND_LINES.spring), 2.1);
+  }
+
+  function celebrateMilestone() {
+    const [wx, wy, wz] = cats[0].getWorldPos();
+    const [bx, by, bz] = cats[1].getWorldPos();
+    fx.addHearts(wx, wy + 0.7, wz, 10, "warm");
+    fx.addHearts(bx, by + 0.7, bz, 10, "blue");
+    fx.addBubble(0, "最喜欢你啦 ♥", 2.8);
+    fx.addBubble(1, "四季贴贴 ✨", 2.8);
+    fx.spawnMeteor(0.88, 0.92);
+    setTimeout(() => fx.spawnMeteor(0.72, 0.88), 220);
+    setTimeout(() => fx.spawnMeteor(0.95, 0.82), 440);
+    fx.spawnSeasonal(0, 1.5, 1.5, 36, 3.2, lastT);
+  }
+
+  function updateTrail(t, catPositions) {
+    if (t < TL.winter - 0.2) {
+      liveTrail[0].length = 0;
+      liveTrail[1].length = 0;
+      userSnowTrail.length = 0;
+      uniforms.uTrail.value.forEach((v) => v.set(99, 99));
+      lastTrailT = t;
+      return;
+    }
+    if (Math.abs(t - lastTrailT) > 1.4) {
+      liveTrail[0].length = 0;
+      liveTrail[1].length = 0;
+      for (let ci = 0; ci < 2; ci++) {
+        const white = ci === 0;
+        for (let k = Math.ceil(TL.winter / 0.24); k * 0.24 <= t; k++) {
+          const s = catState(white, k * 0.24);
+          if (s.air < 0.04 && k * 0.24 > fronts[3](s.x, s.z) + 1.5) liveTrail[ci].push([s.x, s.z]);
+        }
+        if (liveTrail[ci].length > 22) liveTrail[ci].splice(0, liveTrail[ci].length - 22);
+      }
+    }
+    lastTrailT = t;
+    for (let ci = 0; ci < 2; ci++) {
+      const [x, z] = catPositions[ci];
+      if (!cats[ci].isAirborne() && t > fronts[3](x, z) + 1.35) {
+        const arr = liveTrail[ci];
+        const prev = arr[arr.length - 1];
+        if (!prev || Math.hypot(prev[0] - x, prev[1] - z) > 0.18) {
+          arr.push([x, z]);
+          if (arr.length > 22) arr.shift();
+        }
+      }
+    }
+    const pts = [];
+    for (let ci = 0; ci < 2; ci++) {
+      pts.push(...liveTrail[ci]);
+      while (pts.length < (ci + 1) * 22) pts.push([99, 99]);
+    }
+    pts.push(...userSnowTrail);
+    while (pts.length < 64) pts.push([99, 99]);
+    uniforms.uTrail.value.forEach((v, i) => v.set(...(pts[i] ?? [99, 99])));
+  }
+
+  return {
+    counts: { blades, cats: cats.length, ...tree.counts },
+    setEventHandler(fn) {
+      onEventCb = fn;
+    },
+    setSeasonLock(locked) {
+      seasonLocked = !!locked;
+    },
+    setIntroState(next, { resetCatPositions = false, targetT = SPRING_TARGET_T } = {}) {
+      const wasIntro = introState !== null || introExit !== null;
+      if (next && (!introState || introState.mode !== next.mode)) {
+        if (next.mode === "playing") introFxMarks = {};
+      }
+      introState = next;
+      if (!next) {
+        introExit = null;
+        uniforms.uThaw.value = 0;
+        uniforms.uThawStart.value = 0;
+      }
+      if (!next && wasIntro) {
+        introVisual = null;
+        applyWorldReveal(1, 1, 1, 1, true, true);
+        if (resetCatPositions) {
+          cats.forEach((c) => {
+            c.endIntro();
+            c.resetScript(targetT);
+          });
+        } else {
+          cats.forEach((c) => c.endIntro());
+        }
+      }
+    },
+    beginIntroExit({ targetT = SPRING_TARGET_T, duration = 0.85 } = {}) {
+      const targetAngle = SPRING_PHASE * TAU;
+      const curAngle = ((angle.value % TAU) + TAU) % TAU;
+      let fromAngle = curAngle;
+      let angleDelta = targetAngle - fromAngle;
+      if (lastReveal.handRev < 0.15) {
+        fromAngle = targetAngle - 0.32 * TAU;
+        angleDelta = 0.32 * TAU;
+      } else {
+        if (angleDelta > Math.PI) angleDelta -= TAU;
+        if (angleDelta < -Math.PI) angleDelta += TAU;
+      }
+      const needsThaw = lastT > 3.12;
+      const fromT = needsThaw ? lastT : Math.max(lastT, -0.4);
+      const fromCats = INTRO_CAT_SETTLE.map((target, i) => {
+        const pose = lastCatIntroPoses[i];
+        const wasVisible = pose ? pose.visible !== false && (pose.opacity ?? 1) > 0.08 : true;
+        return {
+          x: wasVisible && pose ? pose.x : target.x,
+          z: wasVisible && pose ? pose.z : target.z,
+          opacity: pose ? (pose.opacity ?? 1) : 1,
+          shadowOpacity: pose ? (pose.shadowOpacity ?? 1) : 1,
+          face: pose ? (pose.face ?? target.face) : target.face,
+          air: pose ? (pose.air ?? 0) : 0,
+          lean: pose ? (pose.lean ?? 0) : 0,
+          targetX: target.x,
+          targetZ: target.z,
+          targetFace: target.face
+        };
+      });
+      introState = null;
+      introExit = {
+        elapsed: 0,
+        duration,
+        targetT,
+        fromT,
+        fromThaw: uniforms.uThaw.value,
+        needsThaw,
+        fromAngle,
+        angleDelta,
+        fromCamPos: camera.position.clone(),
+        fromCamLook: lastCamLook.clone(),
+        fromReveal: { ...lastReveal },
+        fromVisual: introVisual ? { ...introVisual } : null,
+        fromCats
+      };
+    },
+    isIntroExitDone() {
+      return !introExit || introExit.elapsed >= introExit.duration;
+    },
+    welcomePlayable() {
+      welcomeGlow = 1.0;
+      fx.addRipple(0, 0.24, 0, "rgba(255,228,158,0.82)", 60);
+      fx.spawnSeasonal(0, 0.95, 0.2, 16, 2.4, SPRING_TARGET_T);
+    },
+    getSeasonName,
+    isMyLovePermanent: () => ending.isPermanent(),
+    getDialAngleAt,
+    setDialGrabbed(grabbed) {
+      dialGrabbed = !!grabbed;
+    },
+    setFlowIntensity(level) {
+      flowIntensity = Math.max(0, Math.min(1, Number(level) || 0));
+    },
+    setSpringWrap(next) {
+      springWrap = next
+        ? {
+            thaw: Math.max(0, Math.min(1, Number(next.thaw) || 0)),
+            thawStart: (((Number(next.thawStart) || 0) % 1) + 1) % 1,
+            angle: typeof next.angle === "number" ? next.angle : null,
+            camBlend: Math.max(0, Math.min(1, Number(next.camBlend) || 0))
+          }
+        : null;
+    },
+    softBlendCats() {
+      cats.forEach((c) => c.softBlend?.());
+    },
+    spawnHandSparks,
+    pulseHub,
+    hitTest,
+    petCat,
+    dropLure,
+    callCats,
+    pokeButterfly,
+    tapLantern,
+    shakeWillow,
+    triggerWind,
+    spawnMeteor(uvX, uvY) {
+      fx.spawnMeteor(uvX, uvY);
+      if (Math.random() < 0.45) fx.addBubble(Math.random() < 0.5 ? 0 : 1, "快看流星 ✨", 1.8);
+    },
+    launchLantern: fx.launchLantern,
+    celebrateMilestone,
+    setPointerParallax(nx, ny) {
+      parallax.targetAz = nx * 0.075;
+      parallax.targetY = ny * 0.42;
+    },
+    setHover(nx, ny, W, H, isWand) {
+      const hit = hitTest(nx, ny, W, H);
+      hover.hitType = hit.type;
+      hover.catIndex = hit.type === "cat" ? hit.catIndex : -1;
+      const pt =
+        hit.type === "dial" || hit.type === "hub" || hit.type === "hand" || hit.type === "bezel"
+          ? hit.point
+          : rayToDial(nx, ny, lastT >= TL.winter && uniforms.uThaw.value < 0.5 ? 0.35 : 0.18);
+      if (pt && Math.hypot(pt.x, pt.z) <= RADIUS + 0.15) {
+        hover.active = true;
+        hover.x = pt.x;
+        hover.z = pt.z;
+        if (isWand) {
+          const [cx, cz] = clampToDial(pt.x, pt.z);
+          wandState.active = true;
+          wandState.x = cx;
+          wandState.z = cz;
+          const gy = catSurface(cx, cz, lastT);
+          pushUserSnowMark(cx, cz);
+          const last = wandState.trail[wandState.trail.length - 1];
+          if (!last || Math.hypot(last.x - cx, last.z - cz) > 0.08) {
+            wandState.trail.push({ x: cx, y: gy + 0.34, z: cz, age: 0 });
+            if (wandState.trail.length > 26) wandState.trail.shift();
+            if (Math.random() < 0.32) fx.spawnSeasonal(cx, gy + 0.25, cz, 2, 0.25, lastT);
+          }
+        } else {
+          wandState.active = false;
+        }
+      } else {
+        hover.active = false;
+        wandState.active = false;
+      }
+      return hit;
+    },
+    clearHover() {
+      hover.active = false;
+      hover.hitType = null;
+      hover.catIndex = -1;
+      wandState.active = false;
+      parallax.targetAz = 0;
+      parallax.targetY = 0;
+    },
+    addCameraOrbit(dAz, dY) {
+      camTarget.az += dAz;
+      camTarget.camY = Math.max(-6.8, Math.min(6.8, camTarget.camY + dY));
+    },
+    addCameraZoom(dDist) {
+      camTarget.dist = Math.max(-8.6, Math.min(6.8, camTarget.dist + dDist));
+    },
+    resetCamera() {
+      camTarget.az = 0;
+      camTarget.dist = 0;
+      camTarget.camY = 0;
+    },
+    isCameraMoved() {
+      return Math.abs(camTarget.az) > 0.02 || Math.abs(camTarget.dist) > 0.15 || Math.abs(camTarget.camY) > 0.15;
+    },
+    resetCats(t) {
+      activeLure = null;
+      cats.forEach((c) => c.resetScript(t));
+    },
+    drawFX(ctx, W, H, t, animT, dt) {
+      fx.draw(ctx, W, H, t, animT, dt, {
+        activeLure,
+        onExpireLure: () => {
+          activeLure = null;
+        },
+        wandTrail: wandState.trail,
+        hoveredCatIdx: hover.catIndex,
+        introVisual
+      });
+    },
+    update(t, dt = 0.016, animT = t) {
+      const stepDt = Math.min(0.06, Math.max(0.001, dt));
+      lastAnimT = animT;
+
+      const exitFrame = introExit ? computeIntroExitFrame(introExit, stepDt) : null;
+      const introFrame = !exitFrame && introState ? computeIntroChoreography(introState, animT) : null;
+      const activeFrame = exitFrame || introFrame;
+
+      const effectiveT = exitFrame ? exitFrame.effectiveT : t;
+      lastT = effectiveT;
+      uniforms.uTime.value = effectiveT;
+      uniforms.uThaw.value = activeFrame ? (activeFrame.thaw ?? 0) : (springWrap ? springWrap.thaw : 0);
+      uniforms.uThawStart.value = activeFrame ? 0 : (springWrap ? springWrap.thawStart : 0);
+
+      gustBoost *= Math.exp(-stepDt * 1.45);
+      if (gustBoost < 0.005) gustBoost = 0;
+      uniforms.uGustBoost.value = gustBoost;
+
+      welcomeGlow *= Math.exp(-stepDt * 2.1);
+      if (welcomeGlow < 0.005) welcomeGlow = 0;
+
+      const hoverHandGlow = hover.hitType === "hand" || hover.hitType === "bezel" ? 0.65 : 0;
+      const wantHandGlow = dialGrabbed ? 1.0 : Math.max(hoverHandGlow, flowIntensity * 0.62, welcomeGlow * 0.55);
+      handGlow += (wantHandGlow - handGlow) * Math.min(1, stepDt * 9);
+      hand.userData.setGlow?.(handGlow);
+
+      const wantHubGlow = Math.max(hover.hitType === "hub" ? 0.9 : 0, flowIntensity * 0.35, welcomeGlow * 0.65);
+      hubGlow += (wantHubGlow - hubGlow) * Math.min(1, stepDt * 9);
+      hub.userData.setGlow?.(hubGlow);
+
+      hover.strength +=
+        ((hover.active ? (wandState.active ? 1.4 : 0.98) : 0) - hover.strength) *
+        Math.min(1, stepDt * 10);
+      uniforms.uCursor.value.set(hover.x, hover.strength, hover.z);
+
+      if (burst.strength > 0.01) {
+        burst.r += stepDt * 3.1;
+        burst.strength *= Math.exp(-stepDt * 2.4);
+        uniforms.uBurst.value.set(burst.x, burst.z, burst.r, burst.strength);
+      } else {
+        uniforms.uBurst.value.set(99, 99, 0, 0);
+      }
+
+      const snowThawFade = 1 - smooth(uniforms.uThaw.value / 0.5);
+      uniforms.uSnowForce.value =
+        (effectiveT >= TL.winter + 0.65 ? smooth((effectiveT - (TL.winter + 0.65)) / 1.1) : 0.0) * snowThawFade;
+
+      // 更新弹跳光球物理
+      if (activeLure) {
+        if (activeLure.air > 0 || activeLure.vzAir > 0) {
+          activeLure.x += activeLure.vx * stepDt;
+          activeLure.z += activeLure.vz * stepDt;
+          const [cx, cz] = clampToDial(activeLure.x, activeLure.z);
+          if (cx !== activeLure.x || cz !== activeLure.z) {
+            activeLure.vx *= -0.5;
+            activeLure.vz *= -0.5;
+            activeLure.x = cx;
+            activeLure.z = cz;
+          }
+          activeLure.air += activeLure.vzAir * stepDt;
+          activeLure.vzAir -= 8.2 * stepDt;
+          activeLure.y = catSurface(activeLure.x, activeLure.z, effectiveT) + 0.24;
+          if (activeLure.air <= 0) {
+            activeLure.air = 0;
+            if (Math.abs(activeLure.vzAir) > 1.1) {
+              activeLure.vzAir = -activeLure.vzAir * 0.42;
+              activeLure.vx *= 0.62;
+              activeLure.vz *= 0.62;
+              triggerBurst(activeLure.x, activeLure.z, 0.5);
+              fx.addRipple(activeLure.x, activeLure.y - 0.14, activeLure.z, "rgba(255,222,152,0.85)", 32);
+            } else {
+              activeLure.vzAir = 0;
+              activeLure.vx *= 0.2;
+              activeLure.vz *= 0.2;
+            }
+          }
+          activeLure.trail.push({ x: activeLure.x, y: activeLure.y + activeLure.air, z: activeLure.z, age: 0 });
+          if (activeLure.trail.length > 18) activeLure.trail.shift();
+        }
+        for (let i = activeLure.trail.length - 1; i >= 0; i--) {
+          activeLure.trail[i].age += stepDt;
+          if (activeLure.trail[i].age > 0.36) activeLure.trail.splice(i, 1);
+        }
+      }
+
+      const damp = Math.min(1, stepDt * 7.5);
+      camOff.az += (camTarget.az - camOff.az) * damp;
+      camOff.dist += (camTarget.dist - camOff.dist) * damp;
+      camOff.camY += (camTarget.camY - camOff.camY) * damp;
+      parallax.az += (parallax.targetAz - parallax.az) * Math.min(1, stepDt * 4.5);
+      parallax.y += (parallax.targetY - parallax.y) * Math.min(1, stepDt * 4.5);
+
+      if (activeFrame && activeFrame.overrideAngle !== null && activeFrame.overrideAngle !== undefined) {
+        angle.value = activeFrame.overrideAngle;
+      } else if (springWrap && typeof springWrap.angle === "number") {
+        angle.value = springWrap.angle;
+      } else {
+        angle.value = getHandAngle(effectiveT);
+      }
+      hand.rotation.y = -angle.value;
+      const hubThawFade = 1 - smooth(uniforms.uThaw.value / 0.65);
+      hub.position.y = 0.22 * smooth((effectiveT - TL.winter) / 2.4) * hubThawFade;
+      hand.position.y = 0.055 + hub.position.y;
+
+      if (activeFrame) {
+        applyWorldReveal(
+          activeFrame.skyRev,
+          activeFrame.dialRev,
+          activeFrame.handRev,
+          activeFrame.willowRev,
+          activeFrame.worldVis,
+          activeFrame.endingVis
+        );
+        lastCatIntroPoses[0] = activeFrame.whitePose;
+        lastCatIntroPoses[1] = activeFrame.blackPose;
+        cats[0].setIntroPose(activeFrame.whitePose);
+        cats[1].setIntroPose(activeFrame.blackPose);
+        introVisual = activeFrame.visual;
+      } else {
+        introVisual = null;
+      }
+
+      let baseCam;
+      if (exitFrame) {
+        baseCam = camAt(introExit.targetT);
+      } else if (introFrame && introFrame.camSpringBlend > 0) {
+        const winterCam = camAt(SWEEPS[SWEEPS.length - 1]);
+        const springCam = camAt(SPRING_TARGET_T);
+        const cb = introFrame.camSpringBlend;
+        baseCam = winterCam.map((v, i) => v + (springCam[i] - v) * cb);
+      } else if (springWrap && springWrap.camBlend > 0) {
+        const fromCam = camAt(Math.max(0, effectiveT));
+        const springCam = camAt(SPRING_TARGET_T);
+        const cb = smooth(springWrap.camBlend);
+        baseCam = fromCam.map((v, i) => v + (springCam[i] - v) * cb);
+      } else {
+        baseCam = camAt(Math.max(0, effectiveT));
+      }
+
+      const isPortraitView = camera.aspect < 0.9;
+      placeOrbitCamera(
+        camera,
+        [
+          baseCam[0] + camOff.az + parallax.az,
+          Math.max(7.8, Math.min(24.5, baseCam[1] + camOff.dist)),
+          Math.max(2.6, Math.min(16.6, baseCam[2] + camOff.camY + parallax.y)),
+          baseCam[3]
+        ],
+        isPortraitView
+      );
+      lastCamLook.set(0, baseCam[3] + (isPortraitView ? 0.8 : 0), 0);
+
+      if (exitFrame && exitFrame.camBlend < 0.999) {
+        const endPos = camera.position.clone();
+        const endLook = lastCamLook.clone();
+        camera.position.lerpVectors(exitFrame.exitCam.fromPos, endPos, exitFrame.camBlend);
+        lastCamLook.lerpVectors(exitFrame.exitCam.fromLook, endLook, exitFrame.camBlend);
+        camera.lookAt(lastCamLook);
+      } else if (introFrame && introFrame.camBlend < 0.999) {
+        const endPos = camera.position.clone();
+        const endLook = lastCamLook.clone();
+        const startPosArr = isPortraitView ? introFrame.voidCam.posPortrait : introFrame.voidCam.pos;
+        const startPos = new THREE.Vector3(...startPosArr);
+        const startLook = new THREE.Vector3(...introFrame.voidCam.look);
+        camera.position.lerpVectors(startPos, endPos, introFrame.camBlend);
+        lastCamLook.lerpVectors(startLook, endLook, introFrame.camBlend);
+        camera.lookAt(lastCamLook);
+      }
+
+      skyAspect.value = camera.aspect;
+      stage.renderer.getDrawingBufferSize(tree.viewport.value);
+      meteors.aspect.value = camera.aspect;
+      meteors.height.value = tree.viewport.value.y;
+
+      const pos0 = cats[0].getWorldPos();
+      const pos1 = cats[1].getWorldPos();
+      const envBase = {
+        locked: seasonLocked,
+        lure: activeLure,
+        wand: wandState.active ? wandState : null,
+        hover: hover.active && !wandState.active ? { x: hover.x, z: hover.z } : null,
+        onTouchLure(white, x, z) {
+          const idx = white ? 0 : 1;
+          const gy = catSurface(x, z, effectiveT);
+          if (activeLure && activeLure.bouncesLeft > 0) {
+            batLure(x, z);
+            fx.spawnSeasonal(x, gy + 0.3, z, 10, 0.45, effectiveT);
+            fx.addRipple(x, gy + 0.1, z, white ? "rgba(255,220,162,1)" : "rgba(156,204,255,1)", 42);
+            fx.addBubble(idx, pickRandom(BAT_LINES), 1.4);
+            triggerBurst(x, z, 0.72);
+            if (onEventCb) onEventCb("bounce", idx);
+            return "bat";
+          }
+          activeLure = null;
+          fx.addHearts(x, gy + 0.6, z, 8, white ? "warm" : "blue");
+          fx.spawnSeasonal(x, gy + 0.35, z, 20, 0.75, effectiveT);
+          fx.addRipple(x, gy + 0.1, z, "rgba(255,212,158,1)", 52);
+          fx.addBubble(idx, pickRandom(CATCH_LINES), 1.9);
+          triggerBurst(x, z, 0.9);
+          if (onEventCb) onEventCb("catch", idx);
+          return "catch";
+        },
+        onCurious(white) {
+          fx.addBubble(white ? 0 : 1, pickRandom(CURIOUS_LINES), 1.7);
+        },
+        onSpontaneousCuddle() {
+          const [wx, wy, wz] = cats[0].getWorldPos();
+          const [bx, by, bz] = cats[1].getWorldPos();
+          cats[0].cuddleWith(bx, 3.0);
+          cats[1].cuddleWith(wx, 3.0);
+          fx.addHearts((wx + bx) * 0.5, Math.max(wy, by) + 0.68, (wz + bz) * 0.5, 7, "warm");
+          fx.addBubble(0, "贴贴 ♥", 2.0);
+        },
+        onSummonArrive(white, x, z) {
+          const gy = catSurface(x, z, effectiveT);
+          fx.addHearts(x, gy + 0.6, z, 4, white ? "warm" : "blue");
+        },
+        onLand(x, z) {
+          triggerBurst(x, z, 0.55);
+        }
+      };
+
+      const white = cats[0].update(effectiveT, stepDt, animT, { ...envBase, otherPos: [pos1[0], pos1[2]] });
+      const black = cats[1].update(effectiveT, stepDt, animT, { ...envBase, otherPos: [pos0[0], pos0[2]] });
+      uniforms.uCats.value.set(...white, ...black);
+
+      const attract = hover.active && effectiveT < 11.4 ? [hover.x, hover.z] : null;
+      flies.update(
+        effectiveT,
+        [(white[0] + black[0]) / 2, (white[1] + black[1]) / 2],
+        animT,
+        attract,
+        stepDt,
+        uniforms.uThaw.value
+      );
+      updateTrail(effectiveT, [white, black]);
+      ending.setHeight(tree.viewport.value.y);
+      ending.update(effectiveT, animT, stepDt, !activeFrame);
+
+      // 保持世界始终明亮可交互，不再在尾声黑屏淡出
+      stage.renderer.toneMappingExposure = 0.98;
+    }
+  };
+}
+
+export const seasonsSubject = {
+  name: "seasons",
+  title: "四季轮盘",
+  defaultPalette: "seasons",
+  palettes: { seasons: palette },
+  minDuration: DURATION,
+  previewAt: 2.85,
+  TL,
+  stage: { fov: 33, fovPortrait: 56, bloom: [0.23, 0.32, 0.96] },
+  create
+};

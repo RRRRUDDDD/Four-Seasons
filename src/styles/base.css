@@ -1,0 +1,73 @@
+:root {
+  --bg-deep: #02050b;
+  --text-primary: #efe6d2;
+  --text-warm: #f7e6c4;
+  --text-muted: rgba(239, 230, 210, 0.72);
+  --gold-border: rgba(231, 184, 104, 0.24);
+  --gold-border-strong: rgba(231, 184, 104, 0.55);
+  --gold-glow: rgba(231, 184, 104, 0.35);
+  --glass-bg: rgba(8, 12, 22, 0.62);
+  --glass-bg-strong: rgba(10, 14, 26, 0.86);
+  --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg-deep);
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-sans);
+  color: var(--text-primary);
+}
+
+#view {
+  opacity: 0;
+  transition: opacity 0.8s ease;
+  background: #000;
+  touch-action: none;
+  cursor: default;
+  display: block;
+}
+
+#view.on {
+  opacity: 1;
+}
+
+#view.interactive {
+  cursor: grab;
+}
+
+#view.dragging {
+  cursor: grabbing;
+}
+
+#view.wand-on {
+  cursor: none;
+}
+
+#view.hover-interactive {
+  cursor: pointer;
+}
+
+#view.hover-dial {
+  cursor: ew-resize;
+}
+
+#view.dialing {
+  cursor: grabbing;
+}
