@@ -6,7 +6,7 @@
   align-items: center;
   justify-content: flex-end;
   gap: 12px;
-  padding-bottom: clamp(58px, 14vh, 132px);
+  padding-bottom: calc(clamp(28px, calc(var(--stage-h, 100vh) * 0.14), 132px) + var(--safe-bottom, 0px));
   background: transparent;
   color: var(--text-primary);
   font: 15px/1.6 var(--font-sans);
@@ -72,8 +72,8 @@
 
 #intro-skip {
   position: fixed;
-  right: clamp(16px, 3vw, 28px);
-  bottom: clamp(16px, 3vh, 26px);
+  right: calc(clamp(16px, calc(var(--stage-w, 100vw) * 0.03), 28px) + var(--safe-right, 0px));
+  bottom: calc(clamp(16px, calc(var(--stage-h, 100vh) * 0.03), 26px) + var(--safe-bottom, 0px));
   padding: 6px 14px;
   border-radius: 999px;
   border: 1px solid rgba(255, 236, 198, 0.22);

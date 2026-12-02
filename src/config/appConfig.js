@@ -1,3 +1,5 @@
+import { isMobileDevice } from "../ui/landscapeStage.js";
+
 export const DEFAULT_CONFIG = {
   palette: "seasons",
   aspect: "full", // full | auto | landscape | portrait
@@ -39,8 +41,11 @@ export function resolveRuntimeConfig(search = window.location.search) {
   const pick = (key, fallback) => (params.has(key) ? params.get(key) : fallback);
 
   const aspect = pick("aspect", base.aspect);
+  const forceMobileLandscape = aspect !== "portrait";
+  const mobile = isMobileDevice();
   const portrait =
-    aspect === "portrait" || ((aspect === "auto" || aspect === "full") && window.innerHeight > window.innerWidth);
+    aspect === "portrait" ||
+    ((aspect === "auto" || aspect === "full") && !(forceMobileLandscape && mobile) && window.innerHeight > window.innerWidth);
   const quality = Number(pick("quality", base.quality)) || 0;
   const freezeAt = params.has("t") ? Number(params.get("t")) : null;
 
@@ -48,6 +53,7 @@ export function resolveRuntimeConfig(search = window.location.search) {
     palette: pick("palette", base.palette),
     aspect,
     portrait,
+    forceMobileLandscape,
     quality,
     freezeAt: Number.isFinite(freezeAt) ? freezeAt : null
   };

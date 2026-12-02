@@ -14,6 +14,8 @@ export function bindPointerController({
   cursorTag,
   getState,
   getViewportSize,
+  mapClientPoint,
+  clientToCanvasNdc,
   sceneInst,
   sfx,
   onWakeDock,
@@ -40,7 +42,13 @@ export function bindPointerController({
   let lastTapPos = null;
   let lastTapType = null;
 
+  function toStagePoint(clientX, clientY) {
+    if (mapClientPoint) return mapClientPoint(clientX, clientY);
+    return [clientX, clientY];
+  }
+
   function clientToNdc(clientX, clientY) {
+    if (clientToCanvasNdc) return clientToCanvasNdc(clientX, clientY);
     const r = canvas.getBoundingClientRect();
     const nx = ((clientX - r.left) / Math.max(1, r.width)) * 2 - 1;
     const ny = -(((clientY - r.top) / Math.max(1, r.height)) * 2 - 1);
@@ -83,7 +91,8 @@ export function bindPointerController({
     if (!paused) onUnlockAudio();
 
     canvas.setPointerCapture?.(e.pointerId);
-    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const [px, py] = toStagePoint(e.clientX, e.clientY);
+    pointers.set(e.pointerId, { x: px, y: py });
 
     if (pointers.size === 2) {
       clearHoldTimer(dragState);
@@ -111,10 +120,10 @@ export function bindPointerController({
       dragState = {
         id: e.pointerId,
         mode: "wand",
-        startX: e.clientX,
-        startY: e.clientY,
-        lastX: e.clientX,
-        lastY: e.clientY,
+        startX: px,
+        startY: py,
+        lastX: px,
+        lastY: py,
         moved: false,
         downHit
       };
@@ -128,10 +137,10 @@ export function bindPointerController({
     dragState = {
       id: e.pointerId,
       mode: isDialGrab ? "dial" : isCatGrab ? "cat" : "orbit",
-      startX: e.clientX,
-      startY: e.clientY,
-      lastX: e.clientX,
-      lastY: e.clientY,
+      startX: px,
+      startY: py,
+      lastX: px,
+      lastY: py,
       moved: false,
       downHit,
       catIndex: isCatGrab ? downHit.catIndex : -1,
@@ -177,8 +186,9 @@ export function bindPointerController({
     if (!started) return;
     onWakeDock();
 
+    const [px, py] = toStagePoint(e.clientX, e.clientY);
     if (pointers.has(e.pointerId)) {
-      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      pointers.set(e.pointerId, { x: px, y: py });
     }
 
     if (pointers.size === 2) {
@@ -201,9 +211,9 @@ export function bindPointerController({
       if (wandHit && (wandHit.type === "dial" || wandHit.type === "cat" || wandHit.type === "hub")) {
         const now = performance.now();
         if (lastWandPos) {
-          wandMoveAccum += Math.hypot(e.clientX - lastWandPos[0], e.clientY - lastWandPos[1]);
+          wandMoveAccum += Math.hypot(px - lastWandPos[0], py - lastWandPos[1]);
         }
-        lastWandPos = [e.clientX, e.clientY];
+        lastWandPos = [px, py];
         if (wandMoveAccum > 95 && now - lastWandInteractAt > 1100) {
           lastWandInteractAt = now;
           wandMoveAccum = 0;
@@ -216,9 +226,9 @@ export function bindPointerController({
     wandMoveAccum = 0;
 
     if (dragState && dragState.id === e.pointerId) {
-      const dx = e.clientX - dragState.lastX;
-      const dy = e.clientY - dragState.lastY;
-      const total = Math.hypot(e.clientX - dragState.startX, e.clientY - dragState.startY);
+      const dx = px - dragState.lastX;
+      const dy = py - dragState.lastY;
+      const total = Math.hypot(px - dragState.startX, py - dragState.startY);
 
       if (dragState.mode === "dial") {
         if (total > 4) dragState.moved = true;
@@ -255,8 +265,8 @@ export function bindPointerController({
         onCameraMoved();
       }
 
-      dragState.lastX = e.clientX;
-      dragState.lastY = e.clientY;
+      dragState.lastX = px;
+      dragState.lastY = py;
     } else {
       sceneInst.setPointerParallax(nx, ny);
       const hit = sceneInst.setHover(nx, ny, W, H, false);
@@ -269,7 +279,7 @@ export function bindPointerController({
         hit.type === "lantern";
       canvas.classList.toggle("hover-dial", isDial);
       canvas.classList.toggle("hover-interactive", isInteractive);
-      updateCursorTag(hit, e.clientX, e.clientY, false);
+      updateCursorTag(hit, px, py, false);
 
       const spd = Math.hypot(e.movementX || 0, e.movementY || 0);
       if (spd > 52 && performance.now() - lastSwipeWindAt > 1100 && (hit.type === "dial" || hit.type === "willow")) {
@@ -311,6 +321,7 @@ export function bindPointerController({
     if (state.mode === "wand" || state.holdTriggered || state.moved || !started) return;
 
     const [W, H] = getViewportSize();
+    const [px, py] = toStagePoint(e.clientX, e.clientY);
     const [nx, ny] = clientToNdc(e.clientX, e.clientY);
     const hit = sceneInst.hitTest(nx, ny, W, H);
     const now = performance.now();
@@ -318,9 +329,9 @@ export function bindPointerController({
       now - lastTapAt < 320 &&
       lastTapType === hit.type &&
       lastTapPos &&
-      Math.hypot(e.clientX - lastTapPos[0], e.clientY - lastTapPos[1]) < 36;
+      Math.hypot(px - lastTapPos[0], py - lastTapPos[1]) < 36;
     lastTapAt = now;
-    lastTapPos = [e.clientX, e.clientY];
+    lastTapPos = [px, py];
     lastTapType = hit.type;
 
     if (hit.type === "lantern") {

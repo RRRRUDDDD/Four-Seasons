@@ -1,7 +1,7 @@
 #dock {
   position: fixed;
   left: 50%;
-  bottom: 16px;
+  bottom: calc(16px + var(--safe-bottom, 0px));
   transform: translateX(-50%) translateY(10px);
   display: flex;
   align-items: center;
@@ -17,7 +17,7 @@
   pointer-events: none;
   transition: opacity 0.45s ease, transform 0.45s ease;
   z-index: 22;
-  max-width: calc(100vw - 20px);
+  max-width: calc(var(--stage-w, 100vw) - 20px - var(--safe-left, 0px) - var(--safe-right, 0px));
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -133,9 +133,9 @@
 #wish-pop {
   position: fixed;
   left: 50%;
-  bottom: 24px;
+  bottom: calc(24px + var(--safe-bottom, 0px));
   transform: translateX(-50%) translateY(10px);
-  width: min(380px, calc(100vw - 28px));
+  width: min(380px, calc(var(--stage-w, 100vw) - 28px - var(--safe-left, 0px) - var(--safe-right, 0px)));
   padding: 14px 16px;
   border-radius: 18px;
   background: var(--glass-bg-strong);
@@ -219,7 +219,7 @@
 
 @media (max-width: 640px) {
   #dock {
-    bottom: 12px;
+    bottom: calc(12px + var(--safe-bottom, 0px));
     padding: 5px 8px;
     gap: 4px;
   }
@@ -228,4 +228,20 @@
     padding: 6px 8px;
     font-size: 11px;
   }
+}
+
+html.mobile-device #dock {
+  bottom: calc(12px + var(--safe-bottom, 0px));
+  padding: 5px 8px;
+  gap: 4px;
+}
+
+html.mobile-device .dk-btn {
+  padding: 6px 8px;
+  font-size: 11px;
+}
+
+html.mobile-device #wish-pop {
+  bottom: calc(14px + var(--safe-bottom, 0px));
+  padding: 11px 13px;
 }

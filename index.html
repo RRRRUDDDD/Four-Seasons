@@ -9,67 +9,69 @@
   <link rel="icon" type="image/svg+xml" href="./favicon.svg">
 </head>
 <body>
-  <canvas id="view" aria-label="四季轮回互动 3D 场景"></canvas>
+  <div id="app-stage">
+    <canvas id="view" aria-label="四季轮回互动 3D 场景"></canvas>
 
-  <section id="start" aria-label="开始界面">
-    <button id="go" type="button" disabled aria-label="Start">
-      <span class="go-label">START</span>
-    </button>
-    <p id="status" role="status" aria-live="polite">…</p>
-  </section>
+    <section id="start" aria-label="开始界面">
+      <button id="go" type="button" disabled aria-label="Start">
+        <span class="go-label">START</span>
+      </button>
+      <p id="status" role="status" aria-live="polite">…</p>
+    </section>
 
-  <button id="intro-skip" type="button" aria-label="跳过开场动画">跳过 ›</button>
+    <button id="intro-skip" type="button" aria-label="跳过开场动画">跳过 ›</button>
 
-  <div id="hint" role="status" aria-live="polite" hidden aria-hidden="true"></div>
-  <div id="flow-pill" aria-live="polite" hidden aria-hidden="true">
-    <div class="flow-row">
-      <span class="flow-dot" aria-hidden="true"></span>
-      <span id="flow-label">流向 🌿 夏</span>
-      <span id="flow-speed">1.0×</span>
+    <div id="hint" role="status" aria-live="polite" hidden aria-hidden="true"></div>
+    <div id="flow-pill" aria-live="polite" hidden aria-hidden="true">
+      <div class="flow-row">
+        <span class="flow-dot" aria-hidden="true"></span>
+        <span id="flow-label">流向 🌿 夏</span>
+        <span id="flow-speed">1.0×</span>
+      </div>
+      <div class="flow-track"><div id="flow-bar"></div></div>
     </div>
-    <div class="flow-track"><div id="flow-bar"></div></div>
-  </div>
-  <div id="cursor-tag" aria-hidden="true"></div>
+    <div id="cursor-tag" aria-hidden="true"></div>
 
-  <div id="wish-pop" role="dialog" aria-modal="false" aria-hidden="true" aria-label="放一盏许愿灯">
-    <div class="wish-row">
-      <input id="wish-input" type="text" maxlength="18" placeholder="写下此刻心愿，放飞孔明灯…">
-      <button id="wish-send" type="button">放飞 🏮</button>
+    <div id="wish-pop" role="dialog" aria-modal="false" aria-hidden="true" aria-label="放一盏许愿灯">
+      <div class="wish-row">
+        <input id="wish-input" type="text" maxlength="18" placeholder="写下此刻心愿，放飞孔明灯…">
+        <button id="wish-send" type="button">放飞 🏮</button>
+      </div>
+      <div class="wish-presets"></div>
     </div>
-    <div class="wish-presets"></div>
-  </div>
 
-  <div id="help-modal" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="help-title">
-    <div class="help-card">
-      <header class="help-head">
-        <h2 id="help-title">互动指南与快捷键</h2>
-        <button id="help-close" type="button" aria-label="关闭指南">✕</button>
-      </header>
-      <div class="help-grid">
-        <section class="help-col">
-          <h3>直接触控 / 鼠标互动</h3>
-          <ul>
-            <li><strong>互动驱动四季流转</strong><span>每次互动都会推动季节缓慢流向下一季，互动越多流速越快（最高 3×），抵达下一季自动停驻，再互动重新流转</span></li>
-            <li><strong>拖拽麦穗指针 / 表盘外圈</strong><span>亲手顺逆拨动时间，实时扫过春夏秋冬与星尘</span></li>
-            <li><strong>轻点中心金轴</strong><span>一键流转至下一季，激起全场草浪与和弦</span></li>
-            <li><strong>轻点 / 拖拽小白与小黑</strong><span>轻点撸猫呼噜（连点 3 下起跳），按住拖拽抱起放到任意位置，放一起触发双猫贴贴</span></li>
-            <li><strong>轻点 / 长按 / 双击草地</strong><span>轻点抛弹跳光球，长按划动唤出逗猫光棒，双击呼唤双猫</span></li>
-            <li><strong>轻点左侧垂柳</strong><span>摇柳唤风，洒落当季花瓣、萤火、秋叶或雪晶</span></li>
-            <li><strong>轻点 / 长按夜空</strong><span>轻点召唤许愿流星，长按打开许愿孔明灯；拖拽可 360° 转视角</span></li>
-          </ul>
-        </section>
-        <section class="help-col">
-          <h3>键盘快捷键</h3>
-          <ul class="key-list">
-            <li><kbd>1</kbd>–<kbd>4</kbd><span>平滑切换 春 / 夏 / 秋 / 冬（含星辰）</span></li>
-            <li><kbd>D</kbd><span>开启 / 关闭「✨ 逗猫棒」模式</span></li>
-            <li><kbd>C</kbd><span>呼唤双猫跑来互动</span></li>
-            <li><kbd>L</kbd><span>切换「互动流转」/「持续自动轮回」</span></li>
-            <li><kbd>S</kbd> / <kbd>W</kbd> / <kbd>K</kbd><span>流星 / 拂风 / 许愿孔明灯</span></li>
-            <li><kbd>V</kbd> / <kbd>M</kbd> / <kbd>F</kbd> / <kbd>R</kbd><span>复位视角 / 静音 / 全屏 / 重置</span></li>
-            <li><kbd>?</kbd> / <kbd>H</kbd><span>打开 / 关闭互动指南</span></li>
-          </ul>
-        </section>
+    <div id="help-modal" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="help-title">
+      <div class="help-card">
+        <header class="help-head">
+          <h2 id="help-title">互动指南与快捷键</h2>
+          <button id="help-close" type="button" aria-label="关闭指南">✕</button>
+        </header>
+        <div class="help-grid">
+          <section class="help-col">
+            <h3>直接触控 / 鼠标互动</h3>
+            <ul>
+              <li><strong>互动驱动四季流转</strong><span>每次互动都会推动季节缓慢流向下一季，互动越多流速越快（最高 3×），抵达下一季自动停驻，再互动重新流转</span></li>
+              <li><strong>拖拽麦穗指针 / 表盘外圈</strong><span>亲手顺逆拨动时间，实时扫过春夏秋冬与星尘</span></li>
+              <li><strong>轻点中心金轴</strong><span>一键流转至下一季，激起全场草浪与和弦</span></li>
+              <li><strong>轻点 / 拖拽小白与小黑</strong><span>轻点撸猫呼噜（连点 3 下起跳），按住拖拽抱起放到任意位置，放一起触发双猫贴贴</span></li>
+              <li><strong>轻点 / 长按 / 双击草地</strong><span>轻点抛弹跳光球，长按划动唤出逗猫光棒，双击呼唤双猫</span></li>
+              <li><strong>轻点左侧垂柳</strong><span>摇柳唤风，洒落当季花瓣、萤火、秋叶或雪晶</span></li>
+              <li><strong>轻点 / 长按夜空</strong><span>轻点召唤许愿流星，长按打开许愿孔明灯；拖拽可 360° 转视角</span></li>
+            </ul>
+          </section>
+          <section class="help-col">
+            <h3>键盘快捷键</h3>
+            <ul class="key-list">
+              <li><kbd>1</kbd>–<kbd>4</kbd><span>平滑切换 春 / 夏 / 秋 / 冬（含星辰）</span></li>
+              <li><kbd>D</kbd><span>开启 / 关闭「✨ 逗猫棒」模式</span></li>
+              <li><kbd>C</kbd><span>呼唤双猫跑来互动</span></li>
+              <li><kbd>L</kbd><span>切换「互动流转」/「持续自动轮回」</span></li>
+              <li><kbd>S</kbd> / <kbd>W</kbd> / <kbd>K</kbd><span>流星 / 拂风 / 许愿孔明灯</span></li>
+              <li><kbd>V</kbd> / <kbd>M</kbd> / <kbd>F</kbd> / <kbd>R</kbd><span>复位视角 / 静音 / 全屏 / 重置</span></li>
+              <li><kbd>?</kbd> / <kbd>H</kbd><span>打开 / 关闭互动指南</span></li>
+            </ul>
+          </section>
+        </div>
       </div>
     </div>
   </div>

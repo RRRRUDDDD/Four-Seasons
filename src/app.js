@@ -10,6 +10,7 @@ import { createHud } from "./ui/hud.js";
 import { createDock } from "./ui/dock.js";
 import { createWishDialog } from "./ui/wishDialog.js";
 import { createShortcutsModal } from "./ui/shortcutsModal.js";
+import { createLandscapeStage } from "./ui/landscapeStage.js";
 
 const even = (n) => Math.round(n / 2) * 2;
 const TIMELINE_MIN = 0.35;
@@ -34,6 +35,10 @@ export function startApp(subject = seasonsSubject) {
   const duration = subject.minDuration;
   const paletteKey = subject.palettes[runtime.palette] ? runtime.palette : subject.defaultPalette;
 
+  const stageEl = document.getElementById("app-stage");
+  const landscapeStage = createLandscapeStage(stageEl, {
+    forceMobileLandscape: runtime.forceMobileLandscape
+  });
   const view = document.getElementById("view");
   const ctx2d = view.getContext("2d");
   const glCanvas = document.createElement("canvas");
@@ -75,7 +80,7 @@ export function startApp(subject = seasonsSubject) {
   let acc = 0;
   let reductions = 0;
   let scale = 1;
-  let cssSize = { w: window.innerWidth, h: window.innerHeight };
+  let cssSize = landscapeStage.getSize();
   let prevFrameNow = performance.now();
 
   const hud = createHud({
@@ -143,19 +148,19 @@ export function startApp(subject = seasonsSubject) {
   });
 
   function fitCss() {
+    const stageSize = landscapeStage.getSize();
     if (runtime.aspect === "full") {
-      const w = window.innerWidth;
-      const h = window.innerHeight;
+      const { w, h } = stageSize;
       view.style.width = `${w}px`;
       view.style.height = `${h}px`;
       return { w, h };
     }
     const ratio = runtime.portrait ? 9 / 16 : 16 / 9;
-    let w = window.innerWidth;
-    let h = window.innerWidth / ratio;
-    if (h > window.innerHeight) {
-      h = window.innerHeight;
-      w = window.innerHeight * ratio;
+    let w = stageSize.w;
+    let h = stageSize.w / ratio;
+    if (h > stageSize.h) {
+      h = stageSize.h;
+      w = stageSize.h * ratio;
     }
     view.style.width = `${w}px`;
     view.style.height = `${h}px`;
@@ -411,9 +416,17 @@ export function startApp(subject = seasonsSubject) {
     hud.toast("已回到初春并复位视角", 1800);
   }
 
-  function toggleFullscreen() {
-    if (document.fullscreenElement) document.exitFullscreen();
-    else document.documentElement.requestFullscreen?.();
+  async function toggleFullscreen() {
+    if (document.fullscreenElement) {
+      await document.exitFullscreen?.();
+    } else {
+      try {
+        await document.documentElement.requestFullscreen?.();
+      } catch {
+        // Ignore if fullscreen is blocked by browser policy
+      }
+      landscapeStage.tryLockNativeLandscape();
+    }
   }
 
   function adaptResolution(now) {
@@ -708,6 +721,19 @@ export function startApp(subject = seasonsSubject) {
     const [w, h] = renderSize(cssSize);
     applySize(w, h);
 
+    landscapeStage.onChange(({ w: nextW, h: nextH, mobile }) => {
+      const nowPortrait = runtime.aspect === "auto" && !(runtime.forceMobileLandscape && mobile) && nextH > nextW;
+      if (runtime.aspect === "auto" && nowPortrait !== runtime.portrait) {
+        window.location.reload();
+        return;
+      }
+      cssSize = fitCss();
+      if (runtime.aspect === "full") {
+        const [nw, nh] = renderSize(cssSize, scale);
+        if (nw !== W || nh !== H) applySize(nw, nh);
+      }
+    });
+
     if (runtime.freezeAt === null) {
       await music.prepare();
     }
@@ -731,21 +757,11 @@ export function startApp(subject = seasonsSubject) {
       },
       get size() {
         return [W, H];
+      },
+      get rotated() {
+        return landscapeStage.isRotated();
       }
     };
-
-    window.addEventListener("resize", () => {
-      const nowPortrait = runtime.aspect === "auto" && window.innerHeight > window.innerWidth;
-      if (runtime.aspect === "auto" && nowPortrait !== runtime.portrait) {
-        window.location.reload();
-        return;
-      }
-      cssSize = fitCss();
-      if (runtime.aspect === "full") {
-        const [nw, nh] = renderSize(cssSize, scale);
-        if (nw !== W || nh !== H) applySize(nw, nh);
-      }
-    });
 
     if (runtime.freezeAt !== null) {
       phase = "playing";
@@ -771,6 +787,7 @@ export function startApp(subject = seasonsSubject) {
     goBtn.addEventListener(
       "click",
       async () => {
+        void landscapeStage.tryLockNativeLandscape();
         const unlocked = music.unlock();
         try {
           await Promise.race([unlocked, new Promise((r) => setTimeout(r, 180))]);
@@ -801,6 +818,8 @@ export function startApp(subject = seasonsSubject) {
       cursorTag,
       getState: () => ({ started, paused, wandMode }),
       getViewportSize: () => [W, H],
+      mapClientPoint: landscapeStage.clientToStage,
+      clientToCanvasNdc: (cx, cy) => landscapeStage.clientToCanvasNdc(view, cx, cy),
       sceneInst: scene.inst,
       sfx,
       onWakeDock: dock.wake,
