@@ -687,12 +687,20 @@ export function startApp(subject = seasonsSubject) {
     });
     scene.inst.setSeasonLock(seasonLocked);
 
-    scene.inst.setEventHandler((ev) => {
+    scene.inst.setEventHandler((ev, payload) => {
       if (ev === "catch") {
         sfx.catch();
         hud.bumpStats(1, 0);
       } else if (ev === "bounce") {
         sfx.bounce();
+      } else if (ev === "cat_land") {
+        sfx.catDrop(payload?.idx === 0);
+        if (payload?.twinCuddle) {
+          sfx.pet(payload.idx === 0, false);
+          hud.bumpStats(2, 0);
+          hud.toast("💕 把小白和小黑放到一起贴贴啦！", 2400);
+          triggerSeasonFlow();
+        }
       }
     });
 

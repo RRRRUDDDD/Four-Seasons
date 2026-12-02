@@ -1,6 +1,6 @@
 const CURSOR_LABELS = {
-  cat0: "🐾 轻点撸小白",
-  cat1: "🐾 轻点撸小黑",
+  cat0: "🐾 轻点撸小白 · 拖拽抱起",
+  cat1: "🐾 轻点撸小黑 · 拖拽抱起",
   hub: "✨ 轻点切换下一季",
   hand: "⏳ 拖拽拨动四季",
   bezel: "⏳ 拖拽表盘切四季",
@@ -92,6 +92,8 @@ export function bindPointerController({
       if (dragState?.mode === "dial") {
         sceneInst.setDialGrabbed(false);
         onDialScrubEnd?.();
+      } else if (dragState?.mode === "cat" && dragState.draggingCat) {
+        sceneInst.endDragCat?.();
       }
       dragState = null;
       canvas.classList.remove("dragging", "dialing");
@@ -122,15 +124,18 @@ export function bindPointerController({
     }
 
     const isDialGrab = downHit.type === "hand" || downHit.type === "bezel";
+    const isCatGrab = !isRightButton && downHit.type === "cat";
     dragState = {
       id: e.pointerId,
-      mode: isDialGrab ? "dial" : "orbit",
+      mode: isDialGrab ? "dial" : isCatGrab ? "cat" : "orbit",
       startX: e.clientX,
       startY: e.clientY,
       lastX: e.clientX,
       lastY: e.clientY,
       moved: false,
       downHit,
+      catIndex: isCatGrab ? downHit.catIndex : -1,
+      draggingCat: false,
       lastDialAngle: isDialGrab ? sceneInst.getDialAngleAt(nx, ny) : null,
       holdTimer: null,
       holdTriggered: false
@@ -228,6 +233,19 @@ export function bindPointerController({
           }
           dragState.lastDialAngle = curAngle;
         }
+      } else if (dragState.mode === "cat") {
+        if (!dragState.draggingCat && total > 6) {
+          dragState.draggingCat = true;
+          dragState.moved = true;
+          canvas.classList.add("dragging");
+          updateCursorTag(null, 0, 0, true);
+          sceneInst.startDragCat?.(dragState.catIndex, nx, ny);
+          sfx.catPickup?.(dragState.catIndex === 0);
+          onInteract?.("cat_drag");
+        }
+        if (dragState.draggingCat) {
+          sceneInst.moveDragCat?.(nx, ny);
+        }
       } else if (total > 8) {
         clearHoldTimer(dragState);
         dragState.moved = true;
@@ -279,6 +297,10 @@ export function bindPointerController({
       onDialScrubEnd?.();
       if (state.moved) return;
     }
+    if (state.mode === "cat" && state.draggingCat) {
+      sceneInst.endDragCat?.();
+      return;
+    }
     if (state.mode === "temp_wand") {
       if (!wandMode) {
         canvas.classList.remove("wand-on");
@@ -309,9 +331,10 @@ export function bindPointerController({
         onToast(`🏮 轻触星愿灯「${label}」，星火更明亮了`, 2000);
         onInteract?.("lantern");
       }
-    } else if (hit.type === "cat") {
-      const res = sceneInst.petCat(hit.catIndex);
-      sfx.pet(hit.catIndex === 0, !!(res && res.ecstatic));
+    } else if (hit.type === "cat" || (state.mode === "cat" && state.catIndex >= 0)) {
+      const catIndex = hit.type === "cat" ? hit.catIndex : state.catIndex;
+      const res = sceneInst.petCat(catIndex);
+      sfx.pet(catIndex === 0, !!(res && res.ecstatic));
       onBumpStats(res && res.twinCuddle ? 2 : 1, 0);
       if (res && res.twinCuddle) onToast("💕 小白和小黑凑在一起贴贴了！", 2400);
       onInteract?.("cat");
@@ -357,6 +380,7 @@ export function bindPointerController({
   canvas.addEventListener("pointerup", finishPointer);
   canvas.addEventListener("pointercancel", finishPointer);
   canvas.addEventListener("pointerleave", () => {
+    if (dragState) return;
     sceneInst.clearHover();
     canvas.classList.remove("hover-interactive", "hover-dial", "dragging", "dialing");
     updateCursorTag(null, 0, 0, true);

@@ -28,6 +28,9 @@ import { createFXOverlay } from "./fxOverlay.js";
 
 const WHITE_PET_LINES = ["喵~", "呼噜呼噜", "好舒服呀", "蹭蹭 ♥", "贴贴~", "再摸摸!"];
 const BLACK_PET_LINES = ["咪呜~", "呼噜…", "勉强给你摸 ♥", "贴贴", "尾巴翘起来了", "好痒~"];
+const WHITE_PICKUP_LINES = ["呀! 飞起来啦", "喵呜~ 抱高高", "爪爪悬空啦!", "要去哪儿呀~"];
+const BLACK_PICKUP_LINES = ["喂! 放我下来", "咪呜?!", "高处风好大…", "哼，轻点抱"];
+const CAT_LAND_LINES = ["稳稳落地 ✨", "这里好舒服~", "着陆!", "蹭蹭草地"];
 const CATCH_LINES = ["抓到了!", "扑中啦 ✨", "哼哼~", "好玩!"];
 const BAT_LINES = ["啪! 弹走啦", "看我的!", "接球~", "嘿呀 ✨"];
 const CURIOUS_LINES = ["喵?", "要摸摸吗?", "在看我呀~", "来玩嘛 ✨"];
@@ -161,6 +164,7 @@ function create(stage, opts) {
   let dialGrabbed = false;
   let activeLure = null;
   const wandState = { active: false, x: 0, z: 0, trail: [] };
+  const dragCat = { idx: -1, planeY: 0.55, offsetX: 0, offsetZ: 0, lastSparkAt: 0 };
   let onEventCb = null;
   let introState = null;
   let introExit = null;
@@ -551,6 +555,15 @@ function create(stage, opts) {
     return { x: origin.x + dir.x * s, y, z: origin.z + dir.z * s };
   }
 
+  function projectPointerToDial(nx, ny, planeY = 0.55) {
+    const pt = rayToDial(nx, ny, planeY);
+    if (pt) return clampToDial(pt.x, pt.z);
+    const { origin, dir } = screenRay(nx, ny);
+    const horiz = Math.hypot(dir.x, dir.z);
+    if (horiz < 1e-4) return null;
+    return clampToDial(origin.x + (dir.x / horiz) * 30, origin.z + (dir.z / horiz) * 30);
+  }
+
   function getDialAngleAt(nx, ny) {
     const pt = rayToDial(nx, ny, 0.24);
     if (!pt) return null;
@@ -656,7 +669,7 @@ function create(stage, opts) {
     const [ox, oy, oz] = other.getWorldPos();
     const d = Math.hypot(ox - res.x, oz - res.z);
     let twinCuddle = false;
-    if (d < 1.5 && !res.ecstatic) {
+    if (d < 1.5 && !res.ecstatic && !other.isAirborne() && !other.isDragged()) {
       cat.cuddleWith(ox, 3.4);
       other.cuddleWith(res.x, 3.4);
       fx.addHearts((res.x + ox) * 0.5, Math.max(res.y, oy + 0.65), (res.z + oz) * 0.5, 11, "warm");
@@ -664,6 +677,67 @@ function create(stage, opts) {
       twinCuddle = true;
     }
     return { ...res, twinCuddle };
+  }
+
+  function startDragCat(idx, nx, ny) {
+    const cat = cats[idx];
+    if (!cat) return false;
+    if (dragCat.idx >= 0 && dragCat.idx !== idx) {
+      cats[dragCat.idx]?.endDrag();
+    }
+    const [cx, , cz] = cat.getWorldPos();
+    const gy = catSurface(cx, cz, lastT);
+    dragCat.idx = idx;
+    dragCat.planeY = gy + 0.52;
+    dragCat.lastSparkAt = lastAnimT;
+    const pt = projectPointerToDial(nx, ny, dragCat.planeY);
+    if (pt) {
+      dragCat.offsetX = Math.max(-0.55, Math.min(0.55, cx - pt[0]));
+      dragCat.offsetZ = Math.max(-0.55, Math.min(0.55, cz - pt[1]));
+    } else {
+      dragCat.offsetX = 0;
+      dragCat.offsetZ = 0;
+    }
+    cat.startDrag(cx, cz);
+    hover.active = true;
+    hover.x = cx;
+    hover.z = cz;
+    hover.hitType = "cat";
+    hover.catIndex = idx;
+    fx.addRipple(cx, gy + 0.08, cz, idx === 0 ? "rgba(255,222,158,0.95)" : "rgba(156,204,255,0.95)", 38);
+    fx.addBubble(idx, pickRandom(idx === 0 ? WHITE_PICKUP_LINES : BLACK_PICKUP_LINES), 1.85);
+    triggerBurst(cx, cz, 0.45);
+    return true;
+  }
+
+  function moveDragCat(nx, ny) {
+    if (dragCat.idx < 0) return;
+    const cat = cats[dragCat.idx];
+    if (!cat) return;
+    dragCat.offsetX *= 0.86;
+    dragCat.offsetZ *= 0.86;
+    const pt = projectPointerToDial(nx, ny, dragCat.planeY);
+    if (!pt) return;
+    const [tx, tz] = clampToDial(pt[0] + dragCat.offsetX, pt[1] + dragCat.offsetZ);
+    cat.moveDrag(tx, tz);
+    hover.active = true;
+    hover.x = tx;
+    hover.z = tz;
+    if (lastAnimT - dragCat.lastSparkAt > 0.14) {
+      dragCat.lastSparkAt = lastAnimT;
+      const [cx, cy, cz] = cat.getWorldPos();
+      fx.spawnSeasonal(cx, cy + 0.22, cz, 2, 0.25, lastT, { lifeScale: 0.65 });
+    }
+  }
+
+  function endDragCat() {
+    if (dragCat.idx < 0) return false;
+    const idx = dragCat.idx;
+    dragCat.idx = -1;
+    dragCat.offsetX = 0;
+    dragCat.offsetZ = 0;
+    hover.catIndex = -1;
+    return !!cats[idx]?.endDrag();
   }
 
   function dropLure(x, z) {
@@ -839,6 +913,7 @@ function create(stage, opts) {
     },
     setIntroState(next, { resetCatPositions = false, targetT = SPRING_TARGET_T } = {}) {
       const wasIntro = introState !== null || introExit !== null;
+      if (next) dragCat.idx = -1;
       if (next && (!introState || introState.mode !== next.mode)) {
         if (next.mode === "playing") introFxMarks = {};
       }
@@ -942,6 +1017,9 @@ function create(stage, opts) {
     pulseHub,
     hitTest,
     petCat,
+    startDragCat,
+    moveDragCat,
+    endDragCat,
     dropLure,
     callCats,
     pokeButterfly,
@@ -1017,6 +1095,7 @@ function create(stage, opts) {
     },
     resetCats(t) {
       activeLure = null;
+      dragCat.idx = -1;
       cats.forEach((c) => c.resetScript(t));
     },
     drawFX(ctx, W, H, t, animT, dt) {
@@ -1027,6 +1106,11 @@ function create(stage, opts) {
         },
         wandTrail: wandState.trail,
         hoveredCatIdx: hover.catIndex,
+        draggedCatIdx: dragCat.idx,
+        getCatGroundPos: (idx) => {
+          const [x, , z] = cats[idx].getWorldPos();
+          return [x, catSurface(x, z, lastT), z];
+        },
         introVisual
       });
     },
@@ -1237,6 +1321,7 @@ function create(stage, opts) {
           fx.addBubble(white ? 0 : 1, pickRandom(CURIOUS_LINES), 1.7);
         },
         onSpontaneousCuddle() {
+          if (cats[0].isAirborne() || cats[1].isAirborne() || cats[0].isDragged() || cats[1].isDragged()) return;
           const [wx, wy, wz] = cats[0].getWorldPos();
           const [bx, by, bz] = cats[1].getWorldPos();
           cats[0].cuddleWith(bx, 3.0);
@@ -1250,6 +1335,28 @@ function create(stage, opts) {
         },
         onLand(x, z) {
           triggerBurst(x, z, 0.55);
+        },
+        onDragLand(white, x, z) {
+          const idx = white ? 0 : 1;
+          const gy = catSurface(x, z, effectiveT);
+          triggerBurst(x, z, 0.78);
+          pushUserSnowMark(x, z);
+          fx.addRipple(x, gy + 0.08, z, white ? "rgba(255,220,158,0.95)" : "rgba(156,204,255,0.95)", 46);
+          fx.spawnSeasonal(x, gy + 0.18, z, 10, 0.42, effectiveT, { lifeScale: 0.75 });
+          const other = cats[1 - idx];
+          const [ox, oy, oz] = other.getWorldPos();
+          const d = Math.hypot(ox - x, oz - z);
+          const twinCuddle = d < 1.35 && !other.isAirborne() && !other.isDragged();
+          if (twinCuddle) {
+            cats[idx].cuddleWith(ox, 3.4);
+            other.cuddleWith(x, 3.4);
+            fx.addHearts((x + ox) * 0.5, Math.max(gy, oy) + 0.7, (z + oz) * 0.5, 11, "warm");
+            fx.addBubble(idx, "贴贴 ♥", 2.3);
+            fx.addBubble(1 - idx, "贴贴 ♥", 2.3);
+          } else {
+            fx.addBubble(idx, pickRandom(CAT_LAND_LINES), 1.6);
+          }
+          if (onEventCb) onEventCb("cat_land", { idx, twinCuddle });
         }
       };
 

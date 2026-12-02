@@ -182,7 +182,7 @@ export function createFXOverlay({ project3D, getCatWorldPos, getGustBoost }) {
     t,
     animT,
     dt,
-    { activeLure, onExpireLure, wandTrail, hoveredCatIdx = -1, introVisual = null }
+    { activeLure, onExpireLure, wandTrail, hoveredCatIdx = -1, draggedCatIdx = -1, getCatGroundPos = null, introVisual = null }
   ) {
     const stepDt = Math.min(0.06, Math.max(0.001, dt));
     const uiScale = Math.max(0.75, H / 1080);
@@ -316,23 +316,52 @@ export function createFXOverlay({ project3D, getCatWorldPos, getGustBoost }) {
       }
     }
 
-    // 0. 悬停小猫柔和光晕 + 触控涟漪
-    if (hoveredCatIdx >= 0) {
-      const [cx, cy, cz] = getCatWorldPos(hoveredCatIdx);
-      const scr = project3D(cx, cy + 0.42, cz, W, H);
+    // 0. 悬停 / 拖拽小猫柔和光晕 + 拖拽地面落点提示 + 触控涟漪
+    const glowCatIdx = draggedCatIdx >= 0 ? draggedCatIdx : hoveredCatIdx;
+    if (glowCatIdx >= 0) {
+      const [cx, cy, cz] = getCatWorldPos(glowCatIdx);
+      const isDragged = draggedCatIdx === glowCatIdx;
+      const scr = project3D(cx, cy + (isDragged ? 0.5 : 0.42), cz, W, H);
       if (scr) {
         ctx.save();
         ctx.globalCompositeOperation = "lighter";
-        const pulse = 1 + 0.08 * Math.sin(animT * 6);
-        const rad = 46 * uiScale * pulse;
-        const rg = ctx.createRadialGradient(scr.x, scr.y, rad * 0.15, scr.x, scr.y, rad);
-        rg.addColorStop(0, hoveredCatIdx === 0 ? "rgba(255,224,166,0.22)" : "rgba(156,204,255,0.24)");
+        const pulse = 1 + 0.08 * Math.sin(animT * (isDragged ? 7.5 : 6));
+        const rad = (isDragged ? 58 : 46) * uiScale * pulse;
+        const rg = ctx.createRadialGradient(scr.x, scr.y, rad * 0.14, scr.x, scr.y, rad);
+        rg.addColorStop(
+          0,
+          glowCatIdx === 0
+            ? `rgba(255,224,166,${isDragged ? 0.34 : 0.22})`
+            : `rgba(156,204,255,${isDragged ? 0.36 : 0.24})`
+        );
         rg.addColorStop(1, "rgba(0,0,0,0)");
         ctx.fillStyle = rg;
         ctx.beginPath();
         ctx.arc(scr.x, scr.y, rad, 0, TAU);
         ctx.fill();
         ctx.restore();
+      }
+      if (isDragged && getCatGroundPos) {
+        const [gx, gy, gz] = getCatGroundPos(glowCatIdx);
+        const gScr = project3D(gx, gy + 0.05, gz, W, H);
+        if (gScr) {
+          const pulse = 1 + 0.07 * Math.sin(animT * 7);
+          const rx = 28 * uiScale * pulse;
+          const ry = rx * 0.48;
+          ctx.save();
+          ctx.globalCompositeOperation = "lighter";
+          ctx.strokeStyle = glowCatIdx === 0 ? "rgba(255,224,166,0.58)" : "rgba(156,204,255,0.62)";
+          ctx.lineWidth = 1.6 * uiScale;
+          ctx.beginPath();
+          ctx.ellipse(gScr.x, gScr.y, rx, ry, 0, 0, TAU);
+          ctx.stroke();
+
+          ctx.fillStyle = glowCatIdx === 0 ? "rgba(255,232,182,0.28)" : "rgba(176,216,255,0.28)";
+          ctx.beginPath();
+          ctx.ellipse(gScr.x, gScr.y, rx * 0.52, ry * 0.52, 0, 0, TAU);
+          ctx.fill();
+          ctx.restore();
+        }
       }
     }
 

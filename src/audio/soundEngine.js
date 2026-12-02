@@ -48,6 +48,16 @@ export function createSoundEngine(audioState) {
         playTone(1318.5, 0.22, 0.55, 0.05, "sine");
       }
     },
+    catPickup(white) {
+      const base = white ? 587.33 : 493.88;
+      playTone(base, 0, 0.2, 0.052, "triangle", base * 1.38);
+      playTone(base * 1.5, 0.04, 0.24, 0.036, "sine", base * 1.72);
+    },
+    catDrop(white) {
+      const base = white ? 659.25 : 523.25;
+      playTone(base, 0, 0.18, 0.048, "triangle", base * 0.78);
+      playTone(base * 0.75, 0.05, 0.22, 0.032, "sine");
+    },
     lure() {
       const f = PENTA[Math.floor(Math.random() * 5)];
       playTone(f, 0, 0.34, 0.055, "sine");

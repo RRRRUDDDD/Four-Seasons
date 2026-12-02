@@ -4,8 +4,8 @@ import { canvasTex } from "../engine/gl.js";
 var CW = 192;
 var CH = 128;
 var GROUND = 112;
-var FRAMES = { walk: 8, run: 6, sit: 6, crouch: 6, leap: 1, cuddle: 6 };
-var RATE = { walk: 1.7, run: 3.1, sit: 0.45, crouch: 1.3, leap: 1, cuddle: 0.35 };
+var FRAMES = { walk: 8, run: 6, sit: 6, crouch: 6, leap: 1, cuddle: 6, dangle: 6 };
+var RATE = { walk: 1.7, run: 3.1, sit: 0.45, crouch: 1.3, leap: 1, cuddle: 0.35, dangle: 1.9 };
 export const HEART = { t0: 25.3, t1: 27.1, x: 1.88, z: 3.38, k: 1.8 / 32, stretch: 1.8, widen: 0 };
 function heartRaw(a) {
   const y = 13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a);
@@ -147,6 +147,20 @@ function pose(action, ph) {
       ear: 0.5,
       legs: [leg(104, 104, 113, GROUND, false), leg(62 + w, 99, 70, GROUND, false), leg(108, 104, 118, GROUND, true), leg(58 + w, 100, 66, GROUND, true)],
       tail: [54 + w, 96, 40, 96, 30, 98 + 8 * s, 18, 92 + 10 * s]
+    };
+  }
+  if (action === "dangle") {
+    return {
+      body: [88, 79, 22, 25, -0.18 + 0.04 * s],
+      head: [106, 50 + 1.2 * c, 21],
+      ear: 0.35,
+      legs: [
+        leg(98, 77, 114 + 5 * s, 98 + 4 * c, false),
+        leg(78, 96, 70 + 6 * c, 114 + 3 * s, false),
+        leg(102, 79, 118 - 5 * s, 100 - 4 * c, true),
+        leg(86, 97, 84 - 6 * c, 115 - 3 * s, true)
+      ],
+      tail: [70, 90, 52, 98 + 5 * s, 40, 109 + 4 * c, 32 + 6 * s, 115 - 3 * c]
     };
   }
   return {
@@ -335,7 +349,9 @@ export function makeCat(scene, white, surfaceHeight) {
     petCombo: 0, lastPetAt: -10, lastCuriousAt: -10, lastPairAt: -10,
     leapFrom: [init.x, init.z], leapTo: [init.x, init.z], leapT: 0, leapDur: 0.5, leapH: 0.48,
     roamGoal: [init.x, init.z], roamPhase: "sit", roamTimer: 1.5 + (white ? 0 : 1.2),
-    summonGoal: [init.x, init.z]
+    summonGoal: [init.x, init.z],
+    dragTarget: [init.x, init.z],
+    vx: 0, vz: 0, vAir: 0, swing: 0, swingV: 0, pickupBoost: 0, landSquash: 0
   };
   let lastAnimT = 0;
   let introPose = null;
@@ -369,6 +385,7 @@ export function makeCat(scene, white, surfaceHeight) {
       return { x: cat.position.x, y: cat.position.y + 0.65, z: cat.position.z, ecstatic: false };
     },
     cuddleWith(otherX, dur = 3.6) {
+      if (st.mode === "drag" || st.mode === "drop") return;
       st.mode = "cuddle_pair";
       st.timer = dur;
       st.face = otherX >= st.x ? 1 : -1;
@@ -378,6 +395,7 @@ export function makeCat(scene, white, surfaceHeight) {
       st.lastPairAt = lastAnimT;
     },
     summonTo(tx, tz) {
+      if (st.mode === "drag" || st.mode === "drop") return;
       const [cx, cz] = clampToDial(tx, tz);
       st.summonGoal = [cx, cz];
       st.mode = "summon";
@@ -385,8 +403,45 @@ export function makeCat(scene, white, surfaceHeight) {
       st.face = cx >= st.x ? 1 : -1;
       st.blend = 1;
     },
+    startDrag(tx, tz) {
+      const [cx, cz] = clampToDial(tx, tz);
+      st.mode = "drag";
+      st.blend = 1;
+      st.dragTarget = [cx, cz];
+      st.vx = 0;
+      st.vz = 0;
+      st.vAir = 0;
+      st.swing = 0;
+      st.swingV = 0;
+      st.pickupBoost = 1;
+      st.landSquash = 0;
+      st.action = "dangle";
+    },
+    moveDrag(tx, tz) {
+      if (st.mode !== "drag") return;
+      const [cx, cz] = clampToDial(tx, tz);
+      st.dragTarget = [cx, cz];
+    },
+    endDrag() {
+      if (st.mode !== "drag") return false;
+      st.mode = "drop";
+      const spd = Math.hypot(st.vx, st.vz);
+      const maxThrow = 4.2;
+      if (spd > maxThrow) {
+        const s = maxThrow / spd;
+        st.vx *= s;
+        st.vz *= s;
+      }
+      st.vx *= 0.52;
+      st.vz *= 0.52;
+      st.vAir = Math.min(0.85, Math.hypot(st.vx, st.vz) * 0.18);
+      return true;
+    },
+    isDragged() {
+      return st.mode === "drag";
+    },
     reactWind() {
-      if (st.mode === "pet" || st.mode === "cuddle_pair" || st.mode === "pounce") return;
+      if (st.mode === "drag" || st.mode === "drop" || st.mode === "pet" || st.mode === "cuddle_pair" || st.mode === "pounce") return;
       if (Math.random() < 0.55) {
         const hopX = st.x + (Math.random() - 0.5) * 0.45;
         const hopZ = st.z + (Math.random() - 0.5) * 0.35;
@@ -397,6 +452,7 @@ export function makeCat(scene, white, surfaceHeight) {
       }
     },
     noticeLure(tx, tz) {
+      if (st.mode === "drag" || st.mode === "drop") return;
       if (st.mode === "pet" && st.timer > 0.8) return;
       st.mode = "stalk";
       st.timer = 0.22 + (white ? 0 : 0.12);
@@ -407,6 +463,7 @@ export function makeCat(scene, white, surfaceHeight) {
       const s = catState(white, t);
       st.x = s.x; st.z = s.z; st.face = s.face; st.action = s.action; st.air = s.air; st.lean = s.lean || 0;
       st.mode = "roam"; st.timer = 0; st.blend = 1;
+      st.vx = 0; st.vz = 0; st.vAir = 0; st.swing = 0; st.swingV = 0; st.pickupBoost = 0; st.landSquash = 0;
     },
     softBlend() {
       st.blend = 1;
@@ -425,6 +482,7 @@ export function makeCat(scene, white, surfaceHeight) {
       st.roamTimer = 1.6 + (white ? 0 : 0.9);
       st.air = 0;
       st.lean = 0;
+      st.vx = 0; st.vz = 0; st.vAir = 0; st.swing = 0; st.swingV = 0; st.pickupBoost = 0; st.landSquash = 0;
     },
     getWorldPos() {
       return [cat.position.x, cat.position.y, cat.position.z];
@@ -491,7 +549,73 @@ export function makeCat(scene, white, surfaceHeight) {
         st.mode = "heart_cuddle";
       }
 
-      if (st.mode === "pet") {
+      cat.renderOrder = st.mode === "drag" || st.mode === "drop" ? 5 : 3;
+
+      if (st.mode === "drag") {
+        const [tx, tz] = st.dragTarget;
+        const follow = 1 - Math.exp(-stepDt * 18);
+        const prevX = st.x, prevZ = st.z;
+        const [nx, nz] = clampToDial(st.x + (tx - st.x) * follow, st.z + (tz - st.z) * follow);
+        st.x = nx;
+        st.z = nz;
+        const instVx = (st.x - prevX) / stepDt;
+        const instVz = (st.z - prevZ) / stepDt;
+        const velLerp = Math.min(1, stepDt * 14);
+        st.vx += (instVx - st.vx) * velLerp;
+        st.vz += (instVz - st.vz) * velLerp;
+        if (Math.abs(st.vx) > 0.35) st.face = st.vx >= 0 ? 1 : -1;
+        else if (Math.abs(tx - st.x) > 0.18) st.face = tx >= st.x ? 1 : -1;
+        const targetAir = 0.78 + Math.sin(animT * 5.2 + seed * 6) * 0.045;
+        st.air += (targetAir - st.air) * Math.min(1, stepDt * 14);
+        const targetSwing = Math.max(-0.42, Math.min(0.42, -st.vx * 0.085));
+        st.swingV += (targetSwing - st.swing) * 34 * stepDt;
+        st.swingV *= Math.exp(-stepDt * 7.5);
+        st.swing = Math.max(-0.52, Math.min(0.52, st.swing + st.swingV * stepDt));
+        st.pickupBoost = Math.max(0, st.pickupBoost - stepDt * 3.8);
+        squashX = 1 - st.pickupBoost * 0.09;
+        squashY = 1 + st.pickupBoost * 0.12;
+        st.action = "dangle";
+        rot = st.swing;
+      } else if (st.mode === "drop") {
+        const nextX = st.x + st.vx * stepDt;
+        const nextZ = st.z + st.vz * stepDt;
+        const [cx, cz] = clampToDial(nextX, nextZ);
+        if (Math.hypot(cx - nextX, cz - nextZ) > 0.001) {
+          st.vx *= -0.35;
+          st.vz *= -0.35;
+        }
+        st.x = cx;
+        st.z = cz;
+        const dampAir = Math.exp(-stepDt * 1.8);
+        st.vx *= dampAir;
+        st.vz *= dampAir;
+        st.vAir -= 9.8 * stepDt;
+        st.air += st.vAir * stepDt;
+        st.swing *= Math.exp(-stepDt * 9);
+        st.action = "dangle";
+        rot = st.swing;
+        if (st.air <= 0) {
+          st.air = 0;
+          st.vx = 0;
+          st.vz = 0;
+          st.vAir = 0;
+          st.swing = 0;
+          st.swingV = 0;
+          st.landSquash = 1;
+          if (locked && !heartFinale) {
+            st.mode = "roam";
+            st.roamPhase = "sit";
+            st.roamTimer = 2.6 + Math.random() * 1.8;
+            st.action = "sit";
+            st.lean = 0;
+          } else {
+            st.mode = "celebrate";
+            st.timer = 0.85;
+            st.action = "sit";
+          }
+          if (env && env.onDragLand) env.onDragLand(white, st.x, st.z);
+        }
+      } else if (st.mode === "pet") {
         st.timer -= stepDt;
         st.action = "cuddle";
         const bounce = Math.abs(Math.sin(st.timer * 7.5)) * Math.min(1, st.timer * 1.4);
@@ -735,6 +859,13 @@ export function makeCat(scene, white, surfaceHeight) {
         rot = st.action === "leap" ? st.face * (0.38 - 0.76 * script.u) : st.action === "cuddle" ? -st.face * 0.13 * (st.lean || 0) : 0;
       }
 
+      if (st.landSquash > 0.001) {
+        st.landSquash = Math.max(0, st.landSquash - stepDt * 4.5);
+        const bump = Math.sin(st.landSquash * Math.PI);
+        squashX *= 1 + bump * 0.13;
+        squashY *= 1 - bump * 0.12;
+      }
+
       const list = tex[st.action + st.face] || tex.sit1;
       const rate = RATE[st.action] || 1;
       st.phase += stepDt * rate;
@@ -746,7 +877,7 @@ export function makeCat(scene, white, surfaceHeight) {
       cat.scale.set(W * squashX, H * squashY, 1);
       const ground = surfaceHeight(st.x, st.z, t);
       cat.position.set(st.x, ground + 0.03 + st.air, st.z);
-      const k = 1 - Math.min(1, st.air / 0.6) * 0.55;
+      const k = 1 - Math.min(1, st.air / 0.95) * 0.58;
       shadow.scale.set(k, k, 1);
       shadowMat.opacity = k;
       shadow.position.set(st.x, ground + 0.02, st.z);
