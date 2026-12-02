@@ -1208,6 +1208,7 @@ function create(stage, opts) {
       const pos1 = cats[1].getWorldPos();
       const envBase = {
         locked: seasonLocked,
+        thaw: uniforms.uThaw.value,
         lure: activeLure,
         wand: wandState.active ? wandState : null,
         hover: hover.active && !wandState.active ? { x: hover.x, z: hover.z } : null,

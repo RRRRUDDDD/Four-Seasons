@@ -300,6 +300,19 @@ export function clampToDial(x, z) {
   if (r > maxR) return [x / r * maxR, z / r * maxR];
   return [x, z];
 }
+function stepOnDial(x, z, tx, tz, maxStep) {
+  const dx = tx - x, dz = tz - z;
+  const dist = Math.hypot(dx, dz);
+  if (dist < 1e-4) return [x, z];
+  const mv = Math.min(dist, maxStep);
+  let [nx, nz] = clampToDial(x + dx / dist * mv, z + dz / dist * mv);
+  if (Math.hypot(nx - x, nz - z) < mv * 0.35 && dist > 0.2) {
+    const r = Math.hypot(x, z) || 1;
+    const dir = x * dz - z * dx >= 0 ? 1 : -1;
+    [nx, nz] = clampToDial(x + (-z / r) * dir * mv, z + (x / r) * dir * mv);
+  }
+  return [nx, nz];
+}
 export function makeCat(scene, white, surfaceHeight) {
   const tex = {};
   for (const [action, n] of Object.entries(FRAMES)) for (const facing of [1, -1])
@@ -464,12 +477,18 @@ export function makeCat(scene, white, surfaceHeight) {
       const script = catState(white, t);
       const target = env && (env.wand || env.lure);
       const locked = !!(env && env.locked);
+      const thawing = !!(env && env.thaw > 0.15);
+      const heartFinale = !thawing && t >= HEART.t0;
+      const idleMode = locked ? (heartFinale ? "heart_cuddle" : "roam") : "script";
       const finaleNear = !locked && t >= HEART.t0 - 0.6 && !target;
       let rot = 0;
       let squashX = 1, squashY = 1;
 
       if (finaleNear && (st.mode === "roam" || st.mode === "celebrate")) {
         st.mode = "script";
+      }
+      if (locked && heartFinale && !target && st.mode === "roam") {
+        st.mode = "heart_cuddle";
       }
 
       if (st.mode === "pet") {
@@ -481,14 +500,14 @@ export function makeCat(scene, white, surfaceHeight) {
         squashX = 1 + bounce * 0.06;
         squashY = 1 - bounce * 0.04;
         rot = -st.face * 0.11 * st.lean + Math.sin(animT * 26) * 0.025 * Math.min(1, st.timer);
-        if (st.timer <= 0) st.mode = locked ? "roam" : "script";
+        if (st.timer <= 0) st.mode = idleMode;
       } else if (st.mode === "cuddle_pair") {
         st.timer -= stepDt;
         st.action = "cuddle";
         st.air = 0;
         st.lean = 0.95;
         rot = -st.face * 0.14;
-        if (st.timer <= 0) st.mode = locked ? "roam" : "script";
+        if (st.timer <= 0) st.mode = idleMode;
       } else if (st.mode === "pounce") {
         st.leapT += stepDt / st.leapDur;
         const u = Math.min(1, st.leapT);
@@ -511,7 +530,7 @@ export function makeCat(scene, white, surfaceHeight) {
               st.timer = 1.45;
             }
           } else {
-            st.mode = target ? "chase" : (locked ? "roam" : "script");
+            st.mode = target ? "chase" : idleMode;
           }
         }
       } else if (target) {
@@ -577,9 +596,49 @@ export function makeCat(scene, white, surfaceHeight) {
         st.timer -= stepDt;
         st.action = "sit";
         st.air = Math.abs(Math.sin(st.timer * 8)) * 0.07 * Math.min(1, st.timer);
-        if (st.timer <= 0) st.mode = locked ? "roam" : "script";
+        if (st.timer <= 0) st.mode = idleMode;
+      } else if (locked && heartFinale) {
+        st.mode = "heart_cuddle";
+        st.blend = 1;
+        const side = white ? -1 : 1;
+        const [hx, hz] = heartPoint(1, side);
+        const gx = hx + side * (0.34 - 0.09);
+        const gz = hz - 0.34;
+        const dx = gx - st.x, dz = gz - st.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.06) {
+          const spd = dist > 1.25 ? 2.55 : dist > 0.45 ? 1.45 : 0.95;
+          const [nx, nz] = stepOnDial(st.x, st.z, gx, gz, spd * stepDt);
+          st.x = nx;
+          st.z = nz;
+          st.face = dx >= 0 ? 1 : -1;
+          st.action = dist > 1.25 ? "run" : "walk";
+          st.air = 0;
+          st.lean = Math.max(0, st.lean - stepDt * 4);
+        } else {
+          const settle = Math.min(1, stepDt * 8);
+          st.x += dx * settle;
+          st.z += dz * settle;
+          st.face = -side;
+          st.air = 0;
+          const other = env && env.otherPos;
+          const otherNear = !other || Math.hypot(other[0] - st.x, other[1] - st.z) < 0.85;
+          if (otherNear) {
+            st.action = "cuddle";
+            st.lean = Math.min(1, st.lean + stepDt * 1.1);
+            rot = -st.face * 0.13 * st.lean;
+          } else {
+            st.action = "sit";
+            st.lean = Math.max(0, st.lean - stepDt * 4);
+          }
+        }
       } else if (locked) {
-        st.mode = "roam";
+        if (st.mode !== "roam") {
+          st.mode = "roam";
+          st.roamPhase = "sit";
+          st.roamTimer = 1.0 + Math.random() * 1.6;
+          st.lean = 0;
+        }
         st.blend = 1;
         st.roamTimer -= stepDt;
 
@@ -613,13 +672,7 @@ export function makeCat(scene, white, surfaceHeight) {
           st.action = st.roamPhase;
           st.air = 0;
           if (st.roamTimer <= 0) {
-            if (t >= 25.2 && Math.random() < 0.65) {
-              // 玫瑰星尘尾声更喜欢在爱心附近活动
-              const [hx, hz] = heartPoint(1, white ? -1 : 1);
-              st.roamGoal = clampToDial(hx + (white ? -0.42 : 0.42) + (Math.random() - 0.5) * 0.4, hz - 0.25 + (Math.random() - 0.5) * 0.4);
-              st.roamPhase = "walk";
-              st.roamTimer = 3.5;
-            } else if (hoverPt && hoverDist < 3.4 && hoverDist > 0.9 && Math.random() < 0.45) {
+            if (hoverPt && hoverDist < 3.4 && hoverDist > 0.9 && Math.random() < 0.45) {
               // 偶尔好奇走近指针所在处
               st.roamGoal = clampToDial(hoverPt.x + (white ? -0.35 : 0.35), hoverPt.z + (white ? 0.2 : -0.2));
               st.roamPhase = "walk";
@@ -652,22 +705,24 @@ export function makeCat(scene, white, surfaceHeight) {
         }
       } else {
         st.mode = "script";
-        if (st.blend > 0.01) {
-          const dx = script.x - st.x, dz = script.z - st.z;
-          const dist = Math.hypot(dx, dz);
-          const pull = Math.min(1, stepDt * 3.8);
-          st.x += dx * pull;
-          st.z += dz * pull;
-          st.blend = Math.max(0, st.blend - stepDt * 1.4);
-          if (dist > 0.35) {
+        const dx = script.x - st.x, dz = script.z - st.z;
+        const dist = Math.hypot(dx, dz);
+        if (st.blend > 0.01 || dist > 0.08) {
+          const spd = dist > 1.2 ? 2.8 : 1.55;
+          const [nx, nz] = stepOnDial(st.x, st.z, script.x, script.z, spd * stepDt);
+          st.x = nx;
+          st.z = nz;
+          if (dist <= 0.12) st.blend = Math.max(0, st.blend - stepDt * 3);
+          if (dist > 0.25) {
             st.face = dx >= 0 ? 1 : -1;
             st.action = dist > 1.2 ? "run" : "walk";
             st.air = 0;
+            st.lean = Math.max(0, st.lean - stepDt * 4);
           } else {
             st.face = script.face;
             st.action = script.action;
             st.air = script.air;
-            st.lean = script.lean || 0;
+            st.lean += ((script.lean || 0) - st.lean) * Math.min(1, stepDt * 5);
           }
         } else {
           st.x = script.x;
