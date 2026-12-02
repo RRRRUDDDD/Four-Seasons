@@ -1,6 +1,7 @@
 import * as THREE from "three";
-import { addObj } from "../engine/gl.js";
+import { GLSL_NOISE, addObj } from "../engine/gl.js";
 import { SEASON_GLSL } from "./constants.js";
+import { WIND_GLSL } from "./wind.js";
 import { HEART, heartPoint } from "./cats.js";
 import { MYLOVE } from "./data/mylovePoints.js";
 
@@ -87,11 +88,14 @@ export function makeEnding(scene, uniforms, rand, { groundY, camera }) {
     transparent: true,
     depthWrite: false,
     vertexShader: /* glsl */ `
-      uniform float uAnimTime, uScale, uGlow, uPermanent, uPermMix;
-      uniform vec4 uStart, uPeriods;
+      uniform float uScale, uGlow, uPermanent, uPermMix;
+      uniform vec4 uStart, uPeriods, uBurst;
+      uniform vec3 uCursor;
       attribute vec3 aSrc, aInfo; attribute vec4 aSeed;
-      varying vec3 vCol; varying float vA;
+      varying vec3 vCol; varying float vA, vRot, vSparkle; varying vec4 vSeason;
+      ${GLSL_NOISE}
       ${SEASON_GLSL}
+      ${WIND_GLSL}
       float snowRipple(vec2 p) {
         return .56 + .20 * sin(p.x * 1.92 + p.y * 1.31)
           + .13 * sin(p.y * 2.97 - p.x * 1.36 + 1.9) + .09 * sin(p.x * 4.13 + p.y * 3.23 + .5);
@@ -102,29 +106,94 @@ export function makeEnding(scene, uniforms, rand, { groundY, camera }) {
         float age = uTime - aInfo.z;
         float u = clamp(age / fall, 0., 1.);
         bool isPermanentLove = (uPermanent > 0.5) && (kind < 1.5);
+        float isHeart = smoothstep(0.5, 1.0, kind) * (1. - step(1.5, kind));
 
         float phase = mod(atan(position.z, position.x) + 6.2831853, 6.2831853) / 6.2831853;
         vec4 arr = uStart + phase * uPeriods;
         float snowJitter = (snowRipple(position.xz) - .56) * 1.8;
+        float seasonJitter = ((a_noise(position.xz * .72) * .68 + a_noise(position.xz * 2.0) * .32) - .5) * 2.;
+        vec4 s = seasons(arr, phase, seasonJitter);
         vec2 wi = winter(arr.w, phase, snowJitter);
         float thaw = thawMask(phase);
+        s = mix(s, vec4(1., 0., 0., 0.), thaw);
         float snowW = wi.y * (1. - thaw);
         float curSnowY = snowW * (position.y - 0.006);
 
         vec3 p = position;
         float size = .030 + .024 * aSeed.x * aSeed.x;
         vec3 rose = mix(vec3(.40, .05, .10), vec3(.52, .10, .15), aSeed.y);
-        vec3 meadowRose = mix(vec3(.88, .28, .44), vec3(1., .46, .58), aSeed.y);
         vec3 glowRose = mix(vec3(1., .30, .42), vec3(1., .42, .52), aSeed.y);
         vec3 col = rose;
         float a = 0.;
         float activeGlow = uGlow;
+        vec4 seasonWeights = vec4(0., 0., 0., 1.);
+        float rot = aSeed.y * 6.2831853;
 
         if (isPermanentLove) {
+          seasonWeights = s;
           float snowBlend = smoothstep(0.15, 0.85, snowW);
-          float grassRestY = 0.36 + 0.02 * aSeed.x + sin(uAnimTime * 1.6 + aSeed.x * 12.) * 0.012 * (1. - snowBlend);
-          p.y = max(grassRestY, curSnowY + 0.006);
-          col = mix(meadowRose, rose, snowBlend);
+          vec2 wind = windAt(position.xz, uAnimTime);
+          wind /= 1. + .45 * length(wind);
+
+          float springY = 0.35 + 0.024 * aSeed.x + sin(uAnimTime * 1.9 + aSeed.x * 14.) * 0.012;
+          float summerY = 0.45 + 0.065 * aSeed.x + sin(uAnimTime * (1.35 + aSeed.z) + aSeed.w * 30.) * 0.032;
+          float autumnY = 0.34 + 0.020 * aSeed.x + sin(uAnimTime * 2.3 + aSeed.y * 16.) * 0.010;
+          float grassBaseY = 0.35 + 0.022 * aSeed.x;
+          float seasonRestY = springY * s.x + summerY * s.y + autumnY * s.z + grassBaseY * s.w;
+          p.y = max(mix(seasonRestY, curSnowY + 0.006, snowBlend), curSnowY + 0.006);
+
+          vec2 ffDrift = vec2(
+            sin(uAnimTime * (1.15 + .8 * aSeed.x) + aSeed.w * 24.),
+            cos(uAnimTime * (0.95 + .7 * aSeed.y) + aSeed.z * 24.)
+          ) * 0.026;
+          p.xz += wind * (0.045 + 0.030 * aSeed.z) * s.x
+                + ffDrift * s.y
+                + wind * (0.085 + 0.050 * aSeed.x) * s.z;
+
+          rot += sin(uAnimTime * 1.4 + aSeed.x * 18.) * 0.25 * s.x
+               + (sin(uAnimTime * (2.6 + 2.0 * aSeed.z) + aSeed.w * 20.) * 0.45 + length(wind) * 0.65) * s.z;
+
+          // 春：樱粉与奶白五瓣繁花（花蕊在片元着色器中点缀暖金）
+          vec3 springCol = mix(vec3(1.0, .54, .72), vec3(1.0, .78, .87), aSeed.y);
+          springCol = mix(springCol, vec3(1.0, .95, .94), step(.78, aSeed.z) * .85);
+          springCol = mix(springCol, vec3(1.0, .44, .64), isHeart * .22);
+
+          // 夏：仲夏萤火金绿微光（异步呼吸闪烁 + 沿爱心轮廓流动光波）
+          float heartWave = isHeart * (.5 + .5 * sin(uAnimTime * 2.1 - aInfo.y * 12.56637));
+          float ffPulse = .58 + .42 * pow(.5 + .5 * sin(uAnimTime * (1.5 + 2.4 * aSeed.z) + aSeed.w * 48.), 1.5);
+          vec3 summerCol = mix(vec3(.78, 1.0, .44), vec3(1.0, .92, .46), aSeed.y);
+          summerCol = mix(summerCol, vec3(1.0, .76, .44), step(.82, aSeed.z) * .65);
+          summerCol *= .84 + .32 * ffPulse + .14 * heartWave;
+
+          // 秋：红枫与柿红秋叶（在金色秋草上鲜明立体）
+          vec3 autumnCol = mix(vec3(.84, .14, .10), vec3(.98, .32, .12), aSeed.y);
+          autumnCol = mix(autumnCol, vec3(1.0, .58, .16), step(.74, aSeed.z) * .82);
+          autumnCol = mix(autumnCol, vec3(.92, .18, .12), isHeart * .18);
+
+          // 冬：雪上深玫瑰星尘（初霜薄雪期柔亮，积雪厚时沉入经典深玫瑰红）
+          vec3 frostRose = mix(vec3(.82, .22, .34), vec3(.96, .38, .48), aSeed.y);
+          vec3 winterCol = mix(frostRose, rose, snowBlend);
+
+          col = springCol * s.x + summerCol * s.y + autumnCol * s.z + winterCol * s.w;
+
+          float springSz = 1.34 + 0.16 * step(.72, aSeed.z);
+          float summerSz = 1.32 + 0.20 * ffPulse;
+          float autumnSz = 1.36 + 0.14 * aSeed.y;
+          size *= springSz * s.x + summerSz * s.y + autumnSz * s.z + 1.0 * s.w;
+
+          vec2 cDiff = position.xz - uCursor.xz;
+          float cPush = uCursor.y * exp(-dot(cDiff, cDiff) * 1.45);
+          vec2 bDiff = position.xz - uBurst.xy;
+          float bDist = length(bDiff);
+          float bRing = uBurst.w * exp(-pow((bDist - uBurst.z) * 3.0, 2.)) * (1. - smoothstep(0., 3.4, bDist));
+          float interact = clamp(cPush * .65 + bRing * .85, 0., 1.2);
+          p.y += interact * .055 * (1. - snowBlend * .55);
+          col *= 1. + interact * .24;
+
+          float handSeam = seam(position.xz);
+          col += vec3(.28, .22, .12) * handSeam * .45;
+          size *= 1. + handSeam * .14;
+
           if (age >= fall) {
             float flash = exp(-(age - fall) * 4.5);
             col = mix(col, glowRose, flash * 0.55) * (1. + flash * 0.35);
@@ -133,9 +202,10 @@ export function makeEnding(scene, uniforms, rand, { groundY, camera }) {
             float relPhase = mod(phase - uThawStart + 1.0, 1.0);
             float th = max(smoothstep(-0.02, 0.14, uThaw * 0.98 - relPhase), smoothstep(0.86, 1.0, uThaw))
               * smoothstep(0.0, 0.06, uThaw);
-            col = mix(col, glowRose * 1.15, sin(th * 3.14159265) * 0.38);
+            col = mix(col, vec3(1.0, .78, .88) * 1.15, sin(th * 3.14159265) * 0.42);
           }
-          float permAmbient = mix(0.48, 0.16, snowBlend) * uPermMix * (0.85 + 0.15 * sin(uAnimTime * 1.9));
+          float seasonAmbient = 0.22 * s.x + 0.44 * s.y + 0.20 * s.z + mix(0.32, 0.16, snowBlend) * s.w;
+          float permAmbient = seasonAmbient * uPermMix * (0.85 + 0.15 * sin(uAnimTime * 1.9));
           activeGlow = max(uGlow, permAmbient);
           a = .92;
         } else if (age >= 0. && u < 1.) {
@@ -160,8 +230,15 @@ export function makeEnding(scene, uniforms, rand, { groundY, camera }) {
         col *= tw * (1. + .55 * activeGlow) + sparkle * .5;
         if (activeGlow > 0. && aSeed.w > .9 && kind < 1.5) {
           float k2 = fract(uAnimTime * .22 + aSeed.x);
-          p.y += k2 * .5 * activeGlow; p.x += sin(k2 * 6. + aSeed.y * 9.) * .04;
-          a *= 1. - k2; size *= .7;
+          float riseH = .58 * seasonWeights.x + .88 * seasonWeights.y + .48 * seasonWeights.z + .50 * seasonWeights.w;
+          p.y += k2 * riseH * (isPermanentLove ? max(activeGlow, 0.44) : activeGlow);
+          vec2 wDrift = windAt(position.xz, uAnimTime);
+          wDrift /= 1. + .45 * length(wDrift);
+          p.xz += wDrift * k2 * (.36 * seasonWeights.x + .62 * seasonWeights.z);
+          p.x += sin(k2 * 6. + aSeed.y * 9.) * (.04 + .05 * seasonWeights.y);
+          p.z += cos(k2 * 5. + aSeed.x * 9.) * (.04 * seasonWeights.y);
+          rot += k2 * (5.5 * seasonWeights.x + 8.5 * seasonWeights.z);
+          a *= 1. - k2; size *= .74;
         }
         if (!isPermanentLove && uThaw > 0.0001 && a > 0.001) {
           float relPhase = mod(phase - uThawStart + 1.0, 1.0);
@@ -174,19 +251,61 @@ export function makeEnding(scene, uniforms, rand, { groundY, camera }) {
           a *= 1.0 - smoothstep(0.05, 0.94, th);
         }
         vec4 mv = modelViewMatrix * vec4(p, 1.);
-        gl_PointSize = clamp(size * uScale / -mv.z, 0., 12.);
-        vCol = col; vA = a;
+        gl_PointSize = clamp(size * uScale / -mv.z, 0., 16.);
+        vCol = col; vA = a; vSeason = seasonWeights; vRot = rot; vSparkle = sparkle;
         gl_Position = projectionMatrix * mv;
       }
     `,
     fragmentShader: /* glsl */ `
-      varying vec3 vCol; varying float vA;
+      varying vec3 vCol; varying float vA, vRot, vSparkle; varying vec4 vSeason;
       void main(){
         vec2 q = gl_PointCoord * 2. - 1.;
         float r2 = dot(q, q);
-        float al = (smoothstep(1., .45, r2) * .8 + exp(-r2 * 3.) * .2) * vA;
+        if (r2 > 1.05) discard;
+        float r = sqrt(r2);
+
+        // 春：五瓣樱花 + 暖金花蕊
+        float ang = atan(q.y, q.x) + vRot;
+        float petalEdge = .66 + .32 * abs(cos(ang * 2.5));
+        float springShape = 1. - smoothstep(petalEdge - .26, petalEdge, r);
+        float stamen = 1. - smoothstep(.14, .32, r);
+        vec3 springCol = mix(vCol, vec3(1., .88, .40), stamen * .78);
+
+        // 夏：萤火虫亮核 + 柔和萤光光晕
+        float ffCore = exp(-r2 * 7.5);
+        float ffHalo = exp(-r2 * 2.1);
+        float summerShape = clamp(ffCore * .85 + ffHalo * .58, 0., 1.) * (1. - smoothstep(.72, 1., r));
+        vec3 summerCol = mix(vCol, vec3(1., 1., .88), ffCore * .68);
+
+        // 秋：旋转红枫叶形 + 暖色叶脉微光
+        float cs = cos(vRot), sn = sin(vRot);
+        vec2 rq = mat2(cs, -sn, sn, cs) * q;
+        float leafHalfW = .48 * max(0., 1. - rq.x * rq.x) * (1. + .18 * cos(rq.x * 5.2));
+        float autumnShape = (1. - smoothstep(-.07, .11, abs(rq.y) - leafHalfW)) * (1. - smoothstep(.78, 1., abs(rq.x)));
+        float vein = (1. - smoothstep(.0, .14, abs(rq.y))) * (1. - abs(rq.x)) * .22;
+        vec3 autumnCol = vCol + vec3(.32, .18, .04) * vein;
+
+        // 冬：玫瑰星尘晶粒 + 闪烁时十字星芒
+        float winterDot = (1. - smoothstep(.45, 1., r2)) * .8 + exp(-r2 * 3.) * .2;
+        float starCross = max(
+          exp(-abs(q.y) * 9.5 - abs(q.x) * 2.2),
+          exp(-abs(q.x) * 9.5 - abs(q.y) * 2.2)
+        ) * vSparkle * .65;
+        float winterShape = clamp(winterDot + starCross, 0., 1.);
+        vec3 winterCol = mix(vCol, vec3(1., .78, .86), clamp(starCross * 1.1, 0., .75));
+
+        float shape = springShape * vSeason.x
+                    + summerShape * vSeason.y
+                    + autumnShape * vSeason.z
+                    + winterShape * vSeason.w;
+        vec3 finalCol = springCol * vSeason.x
+                      + summerCol * vSeason.y
+                      + autumnCol * vSeason.z
+                      + winterCol * vSeason.w;
+
+        float al = shape * vA;
         if (al < .02) discard;
-        gl_FragColor = vec4(vCol, al);
+        gl_FragColor = vec4(finalCol, al);
       }
     `
   });
