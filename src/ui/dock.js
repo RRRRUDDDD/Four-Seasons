@@ -49,7 +49,7 @@ export function createDock({
 
   function syncPlay(paused) {
     playBtn.textContent = paused ? "▶" : "⏸";
-    playBtn.title = paused ? "继续流转 (空格)" : "暂停 (空格)";
+    playBtn.title = paused ? "继续体验" : "暂停画面";
     playBtn.setAttribute("aria-pressed", String(paused));
   }
 

@@ -619,6 +619,15 @@ export function startApp(subject = seasonsSubject) {
         else if (wishDialog.isOpen()) wishDialog.toggle(false);
         return;
       }
+      if (helpModal.isOpen()) {
+        if (e.key === "?" || e.key === "h" || e.key === "H") {
+          e.preventDefault();
+          helpModal.toggle(false);
+        } else if (!e.target.closest?.("#help-modal") && (e.code === "Space" || e.key === "Enter")) {
+          e.preventDefault();
+        }
+        return;
+      }
       if (e.code === "Space") {
         e.preventDefault();
         if (phase === "idle") goBtn.click();
