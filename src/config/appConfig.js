@@ -27,8 +27,6 @@ export const SEASON_SHORT_LABELS = {
 
 export const MILESTONES = [5, 12, 22, 36];
 
-export const WISH_PRESETS = ["岁岁平安", "四季与你", "猫肥家润", "星河长明", "所愿皆成"];
-
 export const STATS_STORAGE_KEY = "four_seasons_stats_v1";
 
 export function resolveRuntimeConfig(search = window.location.search) {

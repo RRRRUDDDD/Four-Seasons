@@ -11,6 +11,7 @@ import { createDock } from "./ui/dock.js";
 import { createWishDialog } from "./ui/wishDialog.js";
 import { createShortcutsModal } from "./ui/shortcutsModal.js";
 import { createLandscapeStage } from "./ui/landscapeStage.js";
+import { sendLanternWish } from "./services/lanternMailer.js";
 
 const even = (n) => Math.round(n / 2) * 2;
 const TIMELINE_MIN = 0.35;
@@ -107,10 +108,18 @@ export function startApp(subject = seasonsSubject) {
 
   const wishDialog = createWishDialog({
     onSubmit: (text) => {
-      scene.inst.launchLantern(text || "所愿皆成");
+      const wish = text || "所愿皆成";
+      scene.inst.launchLantern(wish);
       sfx.lantern();
       hud.bumpStats(0, 1);
-      hud.toast(text ? `🏮 孔明灯「${text}」已随晚风升空` : "🏮 放飞了一盏许愿孔明灯", 2600);
+      hud.toast(text ? `🏮 孔明灯「${wish}」已随晚风升空` : "🏮 放飞了一盏许愿孔明灯", 2600);
+      sendLanternWish(wish).then((result) => {
+        if (result.ok) {
+          hud.toast(`🏮 孔明灯「${wish}」已升空 · 📮 心愿已寄往邮箱`, 3200);
+        } else if (!result.skipped) {
+          hud.toast("🏮 孔明灯已升空 · 📮 心愿邮件未寄出", 3400);
+        }
+      });
       triggerSeasonFlow();
     }
   });

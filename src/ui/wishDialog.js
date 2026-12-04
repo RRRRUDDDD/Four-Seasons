@@ -1,21 +1,8 @@
-import { WISH_PRESETS } from "../config/appConfig.js";
-
 export function createWishDialog({ onSubmit }) {
   const popEl = document.getElementById("wish-pop");
   const inputEl = document.getElementById("wish-input");
   const sendBtn = document.getElementById("wish-send");
-  const presetsEl = popEl.querySelector(".wish-presets");
   const triggerBtn = document.getElementById("btn-lantern");
-
-  if (presetsEl && presetsEl.children.length === 0) {
-    for (const label of WISH_PRESETS) {
-      const chip = document.createElement("button");
-      chip.className = "wish-chip";
-      chip.type = "button";
-      chip.textContent = label;
-      presetsEl.appendChild(chip);
-    }
-  }
 
   let openedAt = 0;
 
@@ -46,10 +33,6 @@ export function createWishDialog({ onSubmit }) {
     e.stopPropagation();
     if (e.key === "Enter") submit();
     else if (e.key === "Escape") toggle(false);
-  });
-
-  popEl.querySelectorAll(".wish-chip").forEach((chip) => {
-    chip.addEventListener("click", () => submit(chip.textContent));
   });
 
   document.addEventListener("click", (e) => {

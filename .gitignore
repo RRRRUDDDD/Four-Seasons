@@ -6,6 +6,7 @@ dist/
 *.local
 .env
 .env.*
+!.env.example
 
 # Source audio masters (web-ready encodes live in public/assets/audio)
 *.flac

@@ -194,29 +194,6 @@
   background: rgba(231, 184, 104, 0.38);
 }
 
-.wish-presets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 9px;
-}
-
-.wish-chip {
-  border: 1px solid rgba(231, 184, 104, 0.22);
-  background: rgba(231, 184, 104, 0.08);
-  color: #dfd0b4;
-  border-radius: 999px;
-  padding: 4px 10px;
-  font-size: 11px;
-  cursor: pointer;
-  transition: background 0.2s ease, color 0.2s ease;
-}
-
-.wish-chip:hover {
-  background: rgba(231, 184, 104, 0.22);
-  color: #fff2d6;
-}
-
 @media (max-width: 640px) {
   #dock {
     bottom: calc(12px + var(--safe-bottom, 0px));
