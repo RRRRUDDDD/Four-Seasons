@@ -8,6 +8,8 @@ const CURSOR_LABELS = {
   butterfly: "🦋 轻点惊起蝴蝶",
   lantern: "🏮 轻点点亮星愿"
 };
+// 首个四季轮回走完之前，中心金轴不可直接切季，悬停只提示解锁条件
+const HUB_LOCKED_LABEL = "🔒 走完一轮四季后解锁";
 
 export function bindPointerController({
   canvas,
@@ -61,9 +63,12 @@ export function bindPointerController({
 
   function updateCursorTag(hit, clientX, clientY, hidden = false) {
     if (!cursorTag) return;
+    const key = hit ? (hit.type === "cat" ? `cat${hit.catIndex}` : hit.type) : null;
     const label = hidden || !hit
       ? null
-      : CURSOR_LABELS[hit.type === "cat" ? `cat${hit.catIndex}` : hit.type] || null;
+      : key === "hub" && !getState().hubUnlocked
+        ? HUB_LOCKED_LABEL
+        : CURSOR_LABELS[key] || null;
     if (!label) {
       cursorTag.classList.remove("show");
       return;

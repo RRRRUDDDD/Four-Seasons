@@ -53,6 +53,7 @@ export function startApp(subject = seasonsSubject) {
   let started = false;
   let paused = false;
   let seasonLocked = true; // 默认自由互动模式，不强行播视频
+  let firstCycleDone = false; // 首个四季轮回（春→夏→秋→冬→春）走完前，不允许轻点直接跳季
   let wandMode = false;
   let timelineT = VOID_T;
   let animTime = 0;
@@ -272,12 +273,21 @@ export function startApp(subject = seasonsSubject) {
     };
   }
 
+  // 冬→春顺时针回卷走完即视为过了一整个周期（互动流转、自动轮回、拨盘、快捷切季共用）
+  function markFirstCycleDone() {
+    if (firstCycleDone) return;
+    firstCycleDone = true;
+    scene?.inst.announceHubUnlock?.();
+    hud.toast("🌱 首个四季轮回已完成 · 轻点中心金轴即可一键切往下一季", 3600);
+  }
+
   function finishForwardWrap(toT = SEASON_TARGETS.spring) {
     autoWrap = null;
     dialWrap = null;
     timelineT = toT;
     applySpringWrap(null);
     scene?.inst.softBlendCats?.();
+    markFirstCycleDone();
   }
 
   function cancelSeasonFlow() {
@@ -342,6 +352,11 @@ export function startApp(subject = seasonsSubject) {
   }
 
   function advanceSeason() {
+    if (!firstCycleDone) {
+      scene.inst.refuseHubTap?.();
+      hud.toast("🔒 走完首个四季轮回（春 → 夏 → 秋 → 冬 → 春）后，才能轻点一键切季", 3000);
+      return;
+    }
     const cur = liveWrap && liveWrap.thaw >= 0.6 ? "spring" : scene.inst.getSeasonName(timelineT);
     const idx = SEASON_ORDER.indexOf(cur);
     const nextKey = SEASON_ORDER[(idx + 1) % SEASON_ORDER.length];
@@ -615,6 +630,7 @@ export function startApp(subject = seasonsSubject) {
             sfx.season(flowRes.arrivedKey);
             hud.syncFlow(flowRes.state, { arrivedKey: flowRes.arrivedKey });
             hud.toast(`${SEASON_LABELS[flowRes.arrivedKey] || ""} · 已停驻，再互动续流`, 3000);
+            if (flowRes.wrapped) markFirstCycleDone();
           } else {
             applySpringWrap(null);
             scene.inst.setFlowIntensity?.(0);
@@ -816,7 +832,7 @@ export function startApp(subject = seasonsSubject) {
     bindPointerController({
       canvas: view,
       cursorTag,
-      getState: () => ({ started, paused, wandMode }),
+      getState: () => ({ started, paused, wandMode, hubUnlocked: firstCycleDone }),
       getViewportSize: () => [W, H],
       mapClientPoint: landscapeStage.clientToStage,
       clientToCanvasNdc: (cx, cy) => landscapeStage.clientToCanvasNdc(view, cx, cy),

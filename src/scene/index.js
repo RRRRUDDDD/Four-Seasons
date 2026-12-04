@@ -98,6 +98,14 @@ const LINES = {
       winter: ["冷死了…来啦", "谁叫的", "…挪过来了"]
     }
   },
+  hubLocked: {
+    white: { default: ["先把四季走完一轮嘛~", "陪我们看完春夏秋冬 ♥", "四季还没转完一圈呢~"] },
+    black: { default: ["哼，先把四季走完", "急什么急", "转完一圈再说"] }
+  },
+  hubUnlock: {
+    white: { default: ["四季转完一圈啦 ♥"] },
+    black: { default: ["金轴可以点啦 ✨"] }
+  },
   pairNuzzle: {
     white: {
       spring: ["闻到春天啦 ♥", "蹭蹭，香的", "你身上有花瓣"],
@@ -1355,6 +1363,13 @@ function create(stage, opts) {
     },
     spawnHandSparks,
     pulseHub,
+    refuseHubTap() {
+      say(Math.random() < 0.5 ? 0 : 1, "hubLocked", 2.4);
+    },
+    announceHubUnlock() {
+      say(0, "hubUnlock", 2.8);
+      say(1, "hubUnlock", 2.8);
+    },
     hitTest,
     petCat,
     startDragCat,
