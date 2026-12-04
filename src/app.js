@@ -923,9 +923,6 @@ export function startApp(subject = seasonsSubject) {
       onInteract: () => triggerSeasonFlow()
     });
 
-    window.addEventListener("mousemove", () => {
-      if (started) dock.wake();
-    });
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden) {
         resetPerfSampler();

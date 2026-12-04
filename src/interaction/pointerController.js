@@ -41,6 +41,10 @@ export function bindPointerController({
   let lastTapAt = 0;
   let lastTapPos = null;
   let lastTapType = null;
+  let hoverFrame = 0;
+  let hoverPending = false;
+  let lastCursorLabel = null;
+  const pendingHover = { nx: 0, ny: 0, px: 0, py: 0, W: 0, H: 0, move: 0 };
 
   function toStagePoint(clientX, clientY) {
     if (mapClientPoint) return mapClientPoint(clientX, clientY);
@@ -57,19 +61,18 @@ export function bindPointerController({
 
   function updateCursorTag(hit, clientX, clientY, hidden = false) {
     if (!cursorTag) return;
-    if (hidden || !hit) {
-      cursorTag.classList.remove("show");
-      return;
-    }
-    const key = hit.type === "cat" ? `cat${hit.catIndex}` : hit.type;
-    const label = CURSOR_LABELS[key];
+    const label = hidden || !hit
+      ? null
+      : CURSOR_LABELS[hit.type === "cat" ? `cat${hit.catIndex}` : hit.type] || null;
     if (!label) {
       cursorTag.classList.remove("show");
       return;
     }
-    cursorTag.textContent = label;
-    cursorTag.style.left = `${clientX}px`;
-    cursorTag.style.top = `${clientY}px`;
+    if (label !== lastCursorLabel) {
+      cursorTag.textContent = label;
+      lastCursorLabel = label;
+    }
+    cursorTag.style.transform = `translate3d(${clientX}px, ${clientY}px, 0) translate(-50%, -135%)`;
     cursorTag.classList.add("show");
   }
 
@@ -80,11 +83,50 @@ export function bindPointerController({
     }
   }
 
+  function cancelHoverFrame() {
+    if (hoverFrame) {
+      cancelAnimationFrame(hoverFrame);
+      hoverFrame = 0;
+    }
+    hoverPending = false;
+    pendingHover.move = 0;
+  }
+
+  function flushHover() {
+    hoverFrame = 0;
+    if (!hoverPending) return;
+    hoverPending = false;
+    const p = pendingHover;
+    const move = p.move;
+    p.move = 0;
+    if (!getState().started || dragState) return;
+    sceneInst.setPointerParallax(p.nx, p.ny);
+    const hit = sceneInst.setHover(p.nx, p.ny, p.W, p.H, false);
+    const isDial = hit.type === "hand" || hit.type === "bezel";
+    const isInteractive =
+      hit.type === "cat" ||
+      hit.type === "willow" ||
+      hit.type === "hub" ||
+      hit.type === "butterfly" ||
+      hit.type === "lantern";
+    canvas.classList.toggle("hover-dial", isDial);
+    canvas.classList.toggle("hover-interactive", isInteractive);
+    updateCursorTag(hit, p.px, p.py, false);
+
+    if (move > 52 && performance.now() - lastSwipeWindAt > 1100 && (hit.type === "dial" || hit.type === "willow")) {
+      lastSwipeWindAt = performance.now();
+      sceneInst.shakeWillow(0.5);
+      sfx.wind();
+      onInteract?.("wind");
+    }
+  }
+
   canvas.addEventListener("contextmenu", (e) => {
     if (getState().started) e.preventDefault();
   });
 
   canvas.addEventListener("pointerdown", (e) => {
+    cancelHoverFrame();
     const { started, paused, wandMode } = getState();
     if (!started) return;
     onWakeDock();
@@ -268,30 +310,20 @@ export function bindPointerController({
       dragState.lastX = px;
       dragState.lastY = py;
     } else {
-      sceneInst.setPointerParallax(nx, ny);
-      const hit = sceneInst.setHover(nx, ny, W, H, false);
-      const isDial = hit.type === "hand" || hit.type === "bezel";
-      const isInteractive =
-        hit.type === "cat" ||
-        hit.type === "willow" ||
-        hit.type === "hub" ||
-        hit.type === "butterfly" ||
-        hit.type === "lantern";
-      canvas.classList.toggle("hover-dial", isDial);
-      canvas.classList.toggle("hover-interactive", isInteractive);
-      updateCursorTag(hit, px, py, false);
-
-      const spd = Math.hypot(e.movementX || 0, e.movementY || 0);
-      if (spd > 52 && performance.now() - lastSwipeWindAt > 1100 && (hit.type === "dial" || hit.type === "willow")) {
-        lastSwipeWindAt = performance.now();
-        sceneInst.shakeWillow(0.5);
-        sfx.wind();
-        onInteract?.("wind");
-      }
+      pendingHover.nx = nx;
+      pendingHover.ny = ny;
+      pendingHover.px = px;
+      pendingHover.py = py;
+      pendingHover.W = W;
+      pendingHover.H = H;
+      pendingHover.move += Math.hypot(e.movementX || 0, e.movementY || 0);
+      hoverPending = true;
+      if (!hoverFrame) hoverFrame = requestAnimationFrame(flushHover);
     }
   });
 
   function finishPointer(e) {
+    cancelHoverFrame();
     const { started, wandMode } = getState();
     pointers.delete(e.pointerId);
     if (pointers.size < 2) lastPinchDist = null;
@@ -398,6 +430,7 @@ export function bindPointerController({
   canvas.addEventListener("pointerup", finishPointer);
   canvas.addEventListener("pointercancel", finishPointer);
   canvas.addEventListener("pointerleave", () => {
+    cancelHoverFrame();
     if (dragState) return;
     sceneInst.clearHover();
     canvas.classList.remove("hover-interactive", "hover-dial", "dragging", "dialing");
