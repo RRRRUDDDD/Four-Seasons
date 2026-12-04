@@ -415,16 +415,21 @@ export function startApp(subject = seasonsSubject) {
     hud.toast("已回到初春并复位视角", 1800);
   }
 
+  async function enterFullscreen() {
+    if (document.fullscreenElement) return;
+    try {
+      await document.documentElement.requestFullscreen?.();
+    } catch {
+      // Ignore if fullscreen is blocked by browser policy
+    }
+    landscapeStage.tryLockNativeLandscape();
+  }
+
   async function toggleFullscreen() {
     if (document.fullscreenElement) {
       await document.exitFullscreen?.();
     } else {
-      try {
-        await document.documentElement.requestFullscreen?.();
-      } catch {
-        // Ignore if fullscreen is blocked by browser policy
-      }
-      landscapeStage.tryLockNativeLandscape();
+      await enterFullscreen();
     }
   }
 
@@ -781,7 +786,8 @@ export function startApp(subject = seasonsSubject) {
     goBtn.addEventListener(
       "click",
       async () => {
-        void landscapeStage.tryLockNativeLandscape();
+        // 全屏必须由用户手势触发，浏览器不允许页面加载时直接进入，因此在 START 点击时自动进入
+        void enterFullscreen();
         const unlocked = music.unlock();
         try {
           await Promise.race([unlocked, new Promise((r) => setTimeout(r, 180))]);
