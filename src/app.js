@@ -195,7 +195,7 @@ export function startApp(subject = seasonsSubject) {
     view.height = H;
     scene.setSize(W, H, 1);
     ctx2d.imageSmoothingEnabled = true;
-    ctx2d.imageSmoothingQuality = "high";
+    ctx2d.imageSmoothingQuality = "low";
   }
 
   function renderAt(t, dt = 0.016, animT = t) {
