@@ -7,6 +7,9 @@ dist/
 .env
 .env.*
 
+# Source audio masters (web-ready encodes live in public/assets/audio)
+*.flac
+
 # Logs
 npm-debug.log*
 yarn-debug.log*

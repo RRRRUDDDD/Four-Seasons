@@ -91,13 +91,13 @@ export function startApp(subject = seasonsSubject) {
   const audioBase = `${import.meta.env.BASE_URL}assets/audio/`;
   const music = createMusicPlayer({
     audioSources: [
-      { src: `${audioBase}bgm.webm`, type: 'audio/webm; codecs="opus"' },
-      { src: `${audioBase}bgm.mp3`, type: "audio/mpeg" }
+      { src: `${audioBase}bgm-shionari.webm`, type: 'audio/webm; codecs="opus"' },
+      { src: `${audioBase}bgm-shionari.mp3`, type: "audio/mpeg" }
     ],
     metadata: {
-      title: "都会の鼓動(おと)",
-      artist: "深澤秀行",
-      album: "四季轮回 · Four Seasons"
+      title: "潮鳴り",
+      artist: "折戸伸治",
+      album: "CLANNAD ORIGINAL SOUNDTRACK"
     },
     onInterrupted: () => hud.toast("声音被系统暂停了，点一下屏幕继续", 6000),
     onResumed: () => hud.hideToast()

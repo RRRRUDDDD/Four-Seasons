@@ -43,8 +43,8 @@ npm run preview
 ├── public/
 │   ├── favicon.svg               # 产品矢量图标
 │   └── assets/audio/
-│       ├── bgm.webm              # 主用流式背景音乐（Opus，体积更小、支持分段缓冲）
-│       └── bgm.mp3               # 兼容兜底背景音乐（MP3）
+│       ├── bgm-shionari.webm     # 主用流式背景音乐《潮鳴り》（Opus 112kbps / 48kHz）
+│       └── bgm-shionari.mp3      # 兼容兜底背景音乐（MP3 160kbps）
 └── src/
     ├── main.js                   # 应用入口
     ├── app.js                    # 主控制器（虚无待机 / 开场动画 / 互动流转状态机、麦穗拨动、自适应分辨率与快捷键）
@@ -145,6 +145,12 @@ npm run preview
 - `?aspect=full|auto|landscape|portrait`：画幅模式（默认 `full`，全视口无黑边自适应；移动端除显式指定 `portrait` 外均默认启用强制横屏）
 - `?quality=720`：短边渲染分辨率（像素），`0` 表示自适应窗口（最高 `1080`）
 - `?t=13.4`：定格预览指定时间点（秒）
+
+---
+
+## 背景音乐
+
+背景音乐为《潮鳴り》（作曲：折戸伸治，出自《CLANNAD Original SoundTrack》）。为适配网页加载，音频已转码为 Opus / MP3 双格式并按网页播放做响度归一化与静音裁剪；音乐版权归原作者及发行方所有，本项目仅作个人非商业演示使用。
 
 ---
 
