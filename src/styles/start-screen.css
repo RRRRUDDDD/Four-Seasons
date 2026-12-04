@@ -69,33 +69,3 @@
   cursor: default;
   box-shadow: none;
 }
-
-#intro-skip {
-  position: fixed;
-  right: calc(clamp(16px, calc(var(--stage-w, 100vw) * 0.03), 28px) + var(--safe-right, 0px));
-  bottom: calc(clamp(16px, calc(var(--stage-h, 100vh) * 0.03), 26px) + var(--safe-bottom, 0px));
-  padding: 6px 14px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 236, 198, 0.22);
-  background: rgba(8, 12, 22, 0.42);
-  color: rgba(236, 226, 206, 0.68);
-  font: 12px/1.2 var(--font-sans);
-  letter-spacing: 0.12em;
-  cursor: pointer;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.45s ease, color 0.2s ease, border-color 0.2s ease;
-  z-index: 28;
-}
-
-#intro-skip.show {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-#intro-skip:hover {
-  color: #fff3da;
-  border-color: rgba(244, 210, 142, 0.56);
-}

@@ -18,7 +18,6 @@ const TIMELINE_MAX = 28.2;
 const TURN_SPAN = 6.25;
 const AUTO_CYCLE_SPEED = 0.48; // 柔和自动轮回流速（不黑屏）
 const INTRO_DURATION = 13.2;
-const INTRO_SKIP_FADE_AT = 11.8;
 const VOID_T = -3.6;
 
 function introTimelineT(it) {
@@ -46,7 +45,6 @@ export function startApp(subject = seasonsSubject) {
   const statusEl = document.getElementById("status");
   const goBtn = document.getElementById("go");
   const cursorTag = document.getElementById("cursor-tag");
-  const introSkipBtn = document.getElementById("intro-skip");
 
   let W = 0;
   let H = 0;
@@ -482,14 +480,6 @@ export function startApp(subject = seasonsSubject) {
     }
   }
 
-  function requestSkipIntro() {
-    if (phase !== "intro") return;
-    phase = "intro_exit";
-    introSkipBtn?.classList.remove("show");
-    music.setMusicGain(1, 0.7);
-    scene.inst.beginIntroExit({ targetT: SEASON_TARGETS.spring, duration: 0.85 });
-  }
-
   function finishIntro() {
     if (phase === "playing") return;
     phase = "playing";
@@ -498,7 +488,6 @@ export function startApp(subject = seasonsSubject) {
     timelineT = SEASON_TARGETS.spring;
     lastAnnouncedSeason = "spring";
     cancelSeasonFlow();
-    introSkipBtn?.classList.remove("show");
     view.classList.add("interactive");
     music.setMusicGain(1, 0.7);
     scene.inst.setIntroState(null, {
@@ -537,19 +526,8 @@ export function startApp(subject = seasonsSubject) {
       timelineT = introTimelineT(introTime);
       scene.inst.setIntroState({ mode: "playing", time: introTime });
       runIntroAudioCues(introTime);
-      if (introTime >= 1.4 && introTime < INTRO_SKIP_FADE_AT) {
-        introSkipBtn?.classList.add("show");
-      } else if (introTime >= INTRO_SKIP_FADE_AT) {
-        introSkipBtn?.classList.remove("show");
-      }
       renderAt(timelineT, dt, animTime);
       if (introTime >= INTRO_DURATION) {
-        finishIntro();
-      }
-    } else if (phase === "intro_exit") {
-      animTime += dt;
-      renderAt(timelineT, dt, animTime);
-      if (scene.inst.isIntroExitDone?.()) {
         finishIntro();
       }
     } else {
@@ -636,10 +614,7 @@ export function startApp(subject = seasonsSubject) {
     window.addEventListener("keydown", (e) => {
       if (wishDialog.isInputFocused()) return;
       if (e.key === "Escape") {
-        if (phase === "intro") {
-          requestSkipIntro();
-          return;
-        }
+        if (phase === "intro") return;
         if (helpModal.isOpen()) helpModal.toggle(false);
         else if (wishDialog.isOpen()) wishDialog.toggle(false);
         return;
@@ -768,7 +743,6 @@ export function startApp(subject = seasonsSubject) {
       started = true;
       scene.inst.setIntroState(null);
       startOverlay.remove();
-      introSkipBtn?.remove();
       view.classList.add("on", "interactive");
       requestAnimationFrame(loop);
       return;
@@ -779,10 +753,6 @@ export function startApp(subject = seasonsSubject) {
     view.classList.add("on");
     statusEl.textContent = "";
     goBtn.disabled = false;
-
-    introSkipBtn?.addEventListener("click", () => {
-      if (phase === "intro") requestSkipIntro();
-    });
 
     goBtn.addEventListener(
       "click",
