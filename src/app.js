@@ -449,6 +449,7 @@ export function startApp(subject = seasonsSubject) {
     if (avg > 30 && reductions < 3 && !runtime.quality) {
       reductions++;
       scale *= 0.8;
+      scene?.inst.setBladeCount?.(scene.counts.blades * scale * scale);
       const [w, h] = renderSize(cssSize, scale);
       if (w !== W || h !== H) applySize(w, h);
     }
@@ -692,6 +693,8 @@ export function startApp(subject = seasonsSubject) {
     scene = new SubjectScene(subject, glCanvas, {
       palette: paletteKey,
       portrait: runtime.portrait,
+      mobile: runtime.mobile,
+      blades: runtime.blades || undefined,
       duration
     });
     scene.inst.setSeasonLock(seasonLocked);

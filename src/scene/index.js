@@ -228,7 +228,10 @@ function create(stage, opts) {
 
   const hub = makeDial(scene, uniforms);
   const snowCap = makeSnow(scene, uniforms, SEASON_GLSL, RADIUS, HUB);
-  const grass = makeGrass(scene, uniforms, rand);
+  const bladeCount = Math.round(
+    Number.isFinite(opts?.blades) && opts.blades > 0 ? opts.blades : opts?.mobile ? 14e4 : 48e4
+  );
+  const grass = makeGrass(scene, uniforms, rand, bladeCount);
   const blades = grass.count;
   const blossoms = makeBlossoms(scene, uniforms, rand);
   const weather = makeWeather(scene, uniforms, rand);
@@ -1239,6 +1242,9 @@ function create(stage, opts) {
 
   return {
     counts: { blades, cats: cats.length, ...tree.counts },
+    setBladeCount(n) {
+      grass.setCount(n);
+    },
     setEventHandler(fn) {
       onEventCb = fn;
     },

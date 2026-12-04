@@ -3,8 +3,7 @@ import { GLSL_NOISE, POINT_FRAG, addObj, geometry, material } from "../engine/gl
 import { HEIGHT, HUB, RADIUS, SEASON_GLSL, fronts, sampleDisc } from "./constants.js";
 import { WIND_GLSL } from "./wind.js";
 
-export function makeGrass(scene, uniforms, rand) {
-  const count = 48e4;
+export function makeGrass(scene, uniforms, rand, count = 48e4) {
   const geo = new THREE.InstancedBufferGeometry();
   geo.setAttribute(
     "position",
@@ -138,6 +137,9 @@ export function makeGrass(scene, uniforms, rand) {
   const mesh = addObj(scene, new THREE.Mesh(geo, mat));
   return {
     count,
+    setCount(n) {
+      geo.instanceCount = Math.max(0, Math.min(count, Math.round(n)));
+    },
     setVisible(vis) {
       mesh.visible = vis;
     }

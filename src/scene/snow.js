@@ -67,8 +67,10 @@ export function makeSnow(scene, uniforms, seasonGLSL, radius, hub) {
         float round=1.-.33*smoothstep(${(radius - 0.36).toFixed(3)},${radius.toFixed(3)},r);
         p.y=vWeight*${SNOW_DEPTH.toFixed(2)}*(.70+.46*driftRipple(p.xz))*inner*round*(1.-aSide);
         float dent=0.;
-        for(int i=0;i<64;i++){ vec2 d=p.xz-uTrail[i]; dent+=exp(-dot(d,d)/.0085); }
-        p.y-=.075*min(dent,1.25)*vWeight*(1.-aSide);
+        if(vWeight>.001){
+          for(int i=0;i<64;i++){ vec2 d=p.xz-uTrail[i]; dent+=exp(-dot(d,d)/.0085); }
+          p.y-=.075*min(dent,1.25)*vWeight*(1.-aSide);
+        }
         p.y+=.004*(1.-aSide);
         vXZ=p.xz; vSide=aSide; vHeight=p.y;
         gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);

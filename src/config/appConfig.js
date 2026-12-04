@@ -43,6 +43,7 @@ export function resolveRuntimeConfig(search = window.location.search) {
     aspect === "portrait" ||
     ((aspect === "auto" || aspect === "full") && !(forceMobileLandscape && mobile) && window.innerHeight > window.innerWidth);
   const quality = Number(pick("quality", base.quality)) || 0;
+  const blades = Number(pick("blades", 0)) || 0;
   const freezeAt = params.has("t") ? Number(params.get("t")) : null;
 
   return {
@@ -51,6 +52,8 @@ export function resolveRuntimeConfig(search = window.location.search) {
     portrait,
     forceMobileLandscape,
     quality,
+    mobile,
+    blades,
     freezeAt: Number.isFinite(freezeAt) ? freezeAt : null
   };
 }
