@@ -24,6 +24,90 @@ function drawStarShape(ctx, x, y, r) {
   ctx.fill();
 }
 
+// 预渲染粒子精灵：运行时只做 drawImage + globalAlpha，避免逐粒子建渐变
+function makeSprite(paint, size = 128) {
+  const c = document.createElement("canvas");
+  c.width = c.height = size;
+  paint(c.getContext("2d"), size);
+  return c;
+}
+
+function radialSprite(stops) {
+  return makeSprite((g, s) => {
+    const r = s / 2;
+    const grad = g.createRadialGradient(r, r, 0, r, r, r);
+    for (const [o, col] of stops) grad.addColorStop(o, col);
+    g.fillStyle = grad;
+    g.fillRect(0, 0, s, s);
+  });
+}
+
+const sprites = {
+  hoverWarm: radialSprite([
+    [0, "rgba(255,224,166,1)"],
+    [1, "rgba(255,224,166,0)"]
+  ]),
+  hoverCool: radialSprite([
+    [0, "rgba(156,204,255,1)"],
+    [1, "rgba(156,204,255,0)"]
+  ]),
+  meteorWarm: radialSprite([
+    [0, "rgba(255,255,255,1)"],
+    [0.35, "rgba(255,175,195,0.58)"],
+    [1, "rgba(255,175,195,0)"]
+  ]),
+  meteorCool: radialSprite([
+    [0, "rgba(255,255,255,1)"],
+    [0.35, "rgba(175,215,255,0.58)"],
+    [1, "rgba(175,215,255,0)"]
+  ]),
+  firefly: radialSprite([
+    [0, "rgba(255,255,210,1)"],
+    [0.35, "rgba(175,248,135,0.65)"],
+    [1, "rgba(175,248,135,0)"]
+  ]),
+  lureTrail: radialSprite([
+    [0, "rgba(255,244,205,1)"],
+    [1, "rgba(255,244,205,0)"]
+  ]),
+  lureOrb: radialSprite([
+    [0, "rgba(255,252,232,1)"],
+    [0.3, "rgba(255,205,120,0.65)"],
+    [0.65, "rgba(255,140,168,0.23)"],
+    [1, "rgba(255,140,168,0)"]
+  ]),
+  wand: radialSprite([
+    [0, "rgba(255,252,235,1)"],
+    [0.4, "rgba(255,196,125,0.57)"],
+    [1, "rgba(255,196,125,0)"]
+  ]),
+  halo: radialSprite([
+    [0, "rgba(255,220,130,1)"],
+    [0.45, "rgba(255,148,72,0.4)"],
+    [1, "rgba(255,148,72,0)"]
+  ])
+};
+
+// 爱心/星芒按颜色缓存（烘焙柔光，替代逐帧 shadowBlur）
+const SHAPE_BAKE_SIZE = 28;
+const shapeSprites = new Map();
+
+function shapeSprite(color, kind) {
+  const key = kind + color;
+  let c = shapeSprites.get(key);
+  if (c) return c;
+  c = makeSprite((g, s) => {
+    g.shadowColor = color;
+    g.shadowBlur = SHAPE_BAKE_SIZE * 0.9;
+    g.fillStyle = color;
+    const mid = s / 2;
+    if (kind === "heart") drawHeartShape(g, mid, mid, SHAPE_BAKE_SIZE);
+    else drawStarShape(g, mid, mid, SHAPE_BAKE_SIZE * 0.68);
+  });
+  shapeSprites.set(key, c);
+  return c;
+}
+
 export function createFXOverlay({ project3D, getCatWorldPos, getGustBoost }) {
   const fxHearts = [];
   const fxBubbles = [];
@@ -359,18 +443,8 @@ export function createFXOverlay({ project3D, getCatWorldPos, getGustBoost }) {
         ctx.globalCompositeOperation = "lighter";
         const pulse = 1 + 0.08 * Math.sin(animT * (isDragged ? 7.5 : 6));
         const rad = (isDragged ? 58 : 46) * uiScale * pulse;
-        const rg = ctx.createRadialGradient(scr.x, scr.y, rad * 0.14, scr.x, scr.y, rad);
-        rg.addColorStop(
-          0,
-          glowCatIdx === 0
-            ? `rgba(255,224,166,${isDragged ? 0.34 : 0.22})`
-            : `rgba(156,204,255,${isDragged ? 0.36 : 0.24})`
-        );
-        rg.addColorStop(1, "rgba(0,0,0,0)");
-        ctx.fillStyle = rg;
-        ctx.beginPath();
-        ctx.arc(scr.x, scr.y, rad, 0, TAU);
-        ctx.fill();
+        ctx.globalAlpha = isDragged ? (glowCatIdx === 0 ? 0.34 : 0.36) : glowCatIdx === 0 ? 0.22 : 0.24;
+        ctx.drawImage(glowCatIdx === 0 ? sprites.hoverWarm : sprites.hoverCool, scr.x - rad, scr.y - rad, rad * 2, rad * 2);
         ctx.restore();
       }
       if (isDragged && getCatGroundPos) {
@@ -465,17 +539,10 @@ export function createFXOverlay({ project3D, getCatWorldPos, getGustBoost }) {
         ctx.lineTo(hx, hy);
         ctx.stroke();
 
-        const rg = ctx.createRadialGradient(hx, hy, 0, hx, hy, 18 * uiScale);
-        rg.addColorStop(0, `rgba(255,255,255,${0.95 * fade})`);
-        rg.addColorStop(
-          0.35,
-          m.warm ? `rgba(255,175,195,${0.55 * fade})` : `rgba(175,215,255,${0.55 * fade})`
-        );
-        rg.addColorStop(1, "rgba(0,0,0,0)");
-        ctx.fillStyle = rg;
-        ctx.beginPath();
-        ctx.arc(hx, hy, 18 * uiScale, 0, TAU);
-        ctx.fill();
+        const rad = 18 * uiScale;
+        ctx.globalAlpha = 0.95 * fade;
+        ctx.drawImage(m.warm ? sprites.meteorWarm : sprites.meteorCool, hx - rad, hy - rad, rad * 2, rad * 2);
+        ctx.globalAlpha = 1;
       }
       for (let j = m.sparks.length - 1; j >= 0; j--) {
         const sp = m.sparks[j];
@@ -561,14 +628,9 @@ export function createFXOverlay({ project3D, getCatWorldPos, getGustBoost }) {
       if (p.kind === "firefly") {
         ctx.globalCompositeOperation = "lighter";
         const glow = al * (0.55 + 0.45 * Math.sin(animT * 6.5 + p.phase));
-        const rg = ctx.createRadialGradient(0, 0, 0, 0, 0, sz * 3.4);
-        rg.addColorStop(0, `rgba(255,255,210,${glow})`);
-        rg.addColorStop(0.35, `rgba(175,248,135,${glow * 0.65})`);
-        rg.addColorStop(1, "rgba(0,0,0,0)");
-        ctx.fillStyle = rg;
-        ctx.beginPath();
-        ctx.arc(0, 0, sz * 3.4, 0, TAU);
-        ctx.fill();
+        const rad = sz * 3.4;
+        ctx.globalAlpha = glow;
+        ctx.drawImage(sprites.firefly, -rad, -rad, rad * 2, rad * 2);
       } else if (p.kind === "petal") {
         ctx.rotate(p.rot);
         ctx.fillStyle =
@@ -611,13 +673,8 @@ export function createFXOverlay({ project3D, getCatWorldPos, getGustBoost }) {
             if (!tscr) continue;
             const al = Math.max(0, 1 - tp.age / 0.36) * 0.55;
             const tr = (4 + 10 * al) * uiScale;
-            const tg = ctx.createRadialGradient(tscr.x, tscr.y, 0, tscr.x, tscr.y, tr);
-            tg.addColorStop(0, `rgba(255,244,205,${al})`);
-            tg.addColorStop(1, "rgba(0,0,0,0)");
-            ctx.fillStyle = tg;
-            ctx.beginPath();
-            ctx.arc(tscr.x, tscr.y, tr, 0, TAU);
-            ctx.fill();
+            ctx.globalAlpha = al;
+            ctx.drawImage(sprites.lureTrail, tscr.x - tr, tscr.y - tr, tr * 2, tr * 2);
           }
           ctx.restore();
         }
@@ -630,15 +687,9 @@ export function createFXOverlay({ project3D, getCatWorldPos, getGustBoost }) {
           ctx.save();
           ctx.globalCompositeOperation = "lighter";
           const rOuter = 28 * uiScale * pulse;
-          const rg = ctx.createRadialGradient(scr.x, scr.y, 0, scr.x, scr.y, rOuter);
-          rg.addColorStop(0, `rgba(255,252,232,${0.95 * fade})`);
-          rg.addColorStop(0.3, `rgba(255,205,120,${0.62 * fade})`);
-          rg.addColorStop(0.65, `rgba(255,140,168,${0.22 * fade})`);
-          rg.addColorStop(1, "rgba(0,0,0,0)");
-          ctx.fillStyle = rg;
-          ctx.beginPath();
-          ctx.arc(scr.x, scr.y, rOuter, 0, TAU);
-          ctx.fill();
+          ctx.globalAlpha = 0.95 * fade;
+          ctx.drawImage(sprites.lureOrb, scr.x - rOuter, scr.y - rOuter, rOuter * 2, rOuter * 2);
+          ctx.globalAlpha = 1;
 
           const ringU = (animT * 0.9) % 1;
           ctx.strokeStyle = `rgba(255,224,158,${(1 - ringU) * 0.45 * fade})`;
@@ -665,14 +716,8 @@ export function createFXOverlay({ project3D, getCatWorldPos, getGustBoost }) {
         if (!scr) continue;
         const al = Math.max(0, 1 - tp.age / 0.55);
         const rad = (i === wandTrail.length - 1 ? 22 : 10 * al + 3) * uiScale;
-        const rg = ctx.createRadialGradient(scr.x, scr.y, 0, scr.x, scr.y, rad);
-        rg.addColorStop(0, `rgba(255,252,235,${al * 0.92})`);
-        rg.addColorStop(0.4, `rgba(255,196,125,${al * 0.52})`);
-        rg.addColorStop(1, "rgba(0,0,0,0)");
-        ctx.fillStyle = rg;
-        ctx.beginPath();
-        ctx.arc(scr.x, scr.y, rad, 0, TAU);
-        ctx.fill();
+        ctx.globalAlpha = al * 0.92;
+        ctx.drawImage(sprites.wand, scr.x - rad, scr.y - rad, rad * 2, rad * 2);
       }
       ctx.restore();
     }
@@ -701,14 +746,10 @@ export function createFXOverlay({ project3D, getCatWorldPos, getGustBoost }) {
       ctx.save();
       ctx.translate(scr.x, scr.y);
       ctx.globalCompositeOperation = "lighter";
-      const halo = ctx.createRadialGradient(0, 2 * depthScale, 0, 0, 0, 52 * depthScale);
-      halo.addColorStop(0, `rgba(255,220,130,${0.65 * fade * flicker})`);
-      halo.addColorStop(0.45, `rgba(255,148,72,${0.26 * fade * flicker})`);
-      halo.addColorStop(1, "rgba(0,0,0,0)");
-      ctx.fillStyle = halo;
-      ctx.beginPath();
-      ctx.arc(0, 0, 52 * depthScale, 0, TAU);
-      ctx.fill();
+      const haloR = 52 * depthScale;
+      ctx.globalAlpha = 0.65 * fade * flicker;
+      ctx.drawImage(sprites.halo, -haloR, -haloR, haloR * 2, haloR * 2);
+      ctx.globalAlpha = 1;
 
       ctx.globalCompositeOperation = "source-over";
       const bodyG = ctx.createLinearGradient(0, -lh * 0.55, 0, lh * 0.5);
@@ -760,13 +801,11 @@ export function createFXOverlay({ project3D, getCatWorldPos, getGustBoost }) {
       if (!scr) continue;
       const al = smooth(u / 0.14) * (1 - smooth((u - 0.58) / 0.42));
       const s = h.size * uiScale * (0.75 + 0.35 * Math.sin(u * Math.PI));
+      const spr = shapeSprite(h.color, h.kind);
+      const half = (s * 64) / SHAPE_BAKE_SIZE;
       ctx.save();
       ctx.globalAlpha = al;
-      ctx.fillStyle = h.color;
-      ctx.shadowColor = h.color;
-      ctx.shadowBlur = 10 * uiScale;
-      if (h.kind === "heart") drawHeartShape(ctx, scr.x, scr.y, s);
-      else drawStarShape(ctx, scr.x, scr.y, s * 0.68);
+      ctx.drawImage(spr, scr.x - half, scr.y - half, half * 2, half * 2);
       ctx.restore();
     }
 
