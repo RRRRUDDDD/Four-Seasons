@@ -55,21 +55,17 @@ export function makeSnow(scene, uniforms, seasonGLSL, radius, hub) {
       varying vec2 vXZ;
       varying float vWeight,vSide,vHeight,vFrost;
       ${seasonGLSL}
-      float ripple(vec2 p) {
-        return .56 + .20*sin(p.x*1.92+p.y*1.31)
-          + .13*sin(p.y*2.97-p.x*1.36+1.9) + .09*sin(p.x*4.13+p.y*3.23+.5);
-      }
       void main(){
         vec3 p=position;
         float r=length(p.xz);
         vec4 arr=uStart+aTurn*uPeriods;
-        float snowJitter=(ripple(p.xz)-.56)*1.8;
+        float snowJitter=(driftRipple(p.xz)-.56)*1.8;
         vec2 wi=winter(arr.w,aTurn,snowJitter);
         float thaw=thawMask(aTurn);
         vWeight=wi.y*(1.-thaw); vFrost=wi.x*(1.-thaw);
         float inner=mix(.17,1.,smoothstep(${hub.toFixed(3)},${(hub + 0.75).toFixed(3)},r));
         float round=1.-.33*smoothstep(${(radius - 0.36).toFixed(3)},${radius.toFixed(3)},r);
-        p.y=vWeight*${SNOW_DEPTH.toFixed(2)}*(.70+.46*ripple(p.xz))*inner*round*(1.-aSide);
+        p.y=vWeight*${SNOW_DEPTH.toFixed(2)}*(.70+.46*driftRipple(p.xz))*inner*round*(1.-aSide);
         float dent=0.;
         for(int i=0;i<64;i++){ vec2 d=p.xz-uTrail[i]; dent+=exp(-dot(d,d)/.0085); }
         p.y-=.075*min(dent,1.25)*vWeight*(1.-aSide);
@@ -92,7 +88,8 @@ export function makeSnow(scene, uniforms, seasonGLSL, radius, hub) {
         float crisp=a_noise(vXZ*36.)-.5;
         vec3 snow=mix(vec3(.25,.35,.53),vec3(.75,.84,.96),skylight*.64+bank*.37);
         float patchy=smoothstep(.35,.75,a_noise(vXZ*9.)+vFrost*.6+vWeight);
-        snow=mix(vec3(.36,.29,.18),snow,max(patchy*vFrost,smoothstep(0.,.35,vWeight)));
+        // 前缘只落一层薄霜，不再混出脏褐色土边
+        snow=mix(vec3(.60,.63,.62),snow,max(patchy*vFrost,smoothstep(0.,.38,vWeight)));
         snow+=crisp*.026;
         snow*=1.-vSide*(.37+.19*bank);
         vec2 tuv=(vXZ-uTextBox.xy)/max(uTextBox.zw,vec2(1e-3));

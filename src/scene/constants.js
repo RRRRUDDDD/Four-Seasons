@@ -80,7 +80,13 @@ export function computeForwardTurns(fromPhase, toPhase, minTurns = 0.85) {
 }
 
 export const SEASON_GLSL = /* glsl */ `
-  uniform float uTime, uAngle, uThaw, uThawStart;
+  uniform float uTime, uAngle, uThaw, uThawStart, uWinterMix;
+  // 与雪面高度场共用的漂移波纹：让霜线、雪线、雪堆与脚印落在同一道起伏上
+  float driftRipple(vec2 p){
+    return .56 + .20 * sin(p.x * 1.92 + p.y * 1.31)
+      + .13 * sin(p.y * 2.97 - p.x * 1.36 + 1.9)
+      + .09 * sin(p.x * 4.13 + p.y * 3.23 + .5);
+  }
   float sweepMask(float arrival, float tStart, float tEnd, float phase, float pre, float post, float jitter, float jScale) {
     float p = clamp(phase, 0., 1.);
     // 前沿必须与指针角度严格同步：指针扫到哪，季节就变到哪
@@ -94,8 +100,8 @@ export const SEASON_GLSL = /* glsl */ `
   }
   vec4 seasons(vec4 arrival, float phase, float jitter) {
     float g = sweepMask(arrival.y, ${SWEEPS[1].toFixed(2)}, ${SWEEPS[2].toFixed(2)}, phase, .08, .26, jitter, .12);
-    float b = sweepMask(arrival.z, ${SWEEPS[2].toFixed(2)}, ${SWEEPS[3].toFixed(2)}, phase, .10, .40, jitter, .18);
-    float w = sweepMask(arrival.w, ${SWEEPS[3].toFixed(2)}, ${SWEEPS[4].toFixed(2)}, phase, .09, .34, jitter, .14);
+    float b = sweepMask(arrival.z, ${SWEEPS[2].toFixed(2)}, ${SWEEPS[3].toFixed(2)}, phase, .07, .24, jitter, .12);
+    float w = sweepMask(arrival.w, ${SWEEPS[3].toFixed(2)}, ${SWEEPS[4].toFixed(2)}, phase, .08, .22, jitter, .12);
     return vec4(1. - g, max(0., g - b), max(0., b - w), w);
   }
   float thawMask(float phase) {
@@ -113,14 +119,14 @@ export const SEASON_GLSL = /* glsl */ `
   }
   // 冬天：x = 落薄雪(0..1)，y = 积雪厚度(0..1)
   vec2 winter(float a, float phase, float jitter){
-    float d = uTime - (a + jitter * .14);
+    float d = uTime - (a + jitter * .18);
     float wave = 0.5 + 0.5 * clamp(jitter, -1., 1.);
     float edgeStart = 0.008 + wave * 0.032;
     float edgeEnd = edgeStart + 0.078 + (1.0 - wave) * 0.026;
     float startEdge = smoothstep(edgeStart, edgeEnd, clamp(phase, 0., 1.));
     float closing = smoothstep(${(SWEEPS[4] - 0.95).toFixed(2)}, ${(SWEEPS[4] - 0.06).toFixed(2)}, uTime);
     float m = mix(startEdge, 1., closing);
-    return vec2(smoothstep(0., 1.1, d), smoothstep(.7, 2.8, d)) * m;
+    return vec2(smoothstep(0., .9, d), smoothstep(.12, .8, d)) * m;
   }
   float seam(vec2 p){
     float a=atan(p.y,p.x)-uAngle;

@@ -91,6 +91,7 @@ function create(stage, opts) {
     uWillowReveal: { value: 1 },
     uThaw: { value: 0 },
     uThawStart: { value: 0 },
+    uWinterMix: { value: 0 },
     uStart: { value: new THREE.Vector4(...SWEEPS.slice(0, -1)) },
     uPeriods: { value: new THREE.Vector4(...SWEEPS.slice(0, -1).map((t, i) => SWEEPS[i + 1] - t)) }
   };
@@ -139,7 +140,8 @@ function create(stage, opts) {
   function catSurface(x, z, t) {
     const phase = (((Math.atan2(z, x) % TAU) + TAU) % TAU) / TAU;
     const thawed = thawMaskJS(phase, uniforms.uThaw.value, uniforms.uThawStart.value);
-    const weight = smooth((t - fronts[3](x, z) - 0.7) / 2.1) * (1 - thawed);
+    // 与 winter() 的积雪厚度同步，猫才不会被突然变厚的雪埋住
+    const weight = smooth((t - fronts[3](x, z) - 0.12) / 0.8) * (1 - thawed);
     return snowHeight(x, z, weight, RADIUS, HUB) - 0.07 * weight;
   }
 
@@ -1159,7 +1161,10 @@ function create(stage, opts) {
 
       const snowThawFade = 1 - smooth(uniforms.uThaw.value / 0.5);
       uniforms.uSnowForce.value =
-        (effectiveT >= TL.winter + 0.65 ? smooth((effectiveT - (TL.winter + 0.65)) / 1.1) : 0.0) * snowThawFade;
+        (effectiveT >= TL.winter + 0.15 ? smooth((effectiveT - (TL.winter + 0.15)) / 1.5) : 0.0) * snowThawFade;
+      // 冬季整体色温：雪线来临前就开始褪色变冷，回春时随融雪迅速退去
+      uniforms.uWinterMix.value =
+        smooth((effectiveT - (TL.winter - 0.55)) / 3.6) * (1 - smooth(uniforms.uThaw.value / 0.6));
 
       // 更新弹跳光球物理
       if (activeLure) {

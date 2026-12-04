@@ -51,16 +51,20 @@ export function makeGrass(scene, uniforms, rand) {
       void main(){
         float phase=mod(atan(aRoot.z,aRoot.x)+6.2831853,6.2831853)/6.2831853;
         float seasonJitter=((a_noise(aRoot.xz*.72)*.68+a_noise(aRoot.xz*2.0)*.32)-.5)*2.;
+        float winterJitter=(driftRipple(aRoot.xz)-.56)*1.8;
         vec4 s=seasons(aArrival,phase,seasonJitter);
-        vec2 wi=winter(aArrival.w,phase,seasonJitter);
+        vec2 wi=winter(aArrival.w,phase,winterJitter);
         float thaw=thawMask(phase);
         s=mix(s,vec4(1.,0.,0.,0.),thaw);
         wi*=1.-thaw;
+        float winterW=s.w;
         s.z+=s.w; s.w=0.;
         float radNorm=(length(aRoot.xz)-${HUB.toFixed(2)})/${(RADIUS - HUB).toFixed(2)};
         float dialRev=smoothstep(0.0,0.24,uDialReveal*1.24-radNorm);
         float grow=(s.x+s.y+s.z)*dialRev;
-        float live=(s.x*.87+s.y+.92*s.z)*(1.-.18*wi.x)*dialRev;
+        // 积雪把自己埋掉：雪越厚，草越矮，避免雪线前缘冒出白色草刺
+        float snowSink=smoothstep(.10,.92,wi.y);
+        float live=(s.x*.87+s.y+.92*s.z)*(1.-.18*wi.x)*(1.-.86*snowSink)*dialRev;
         float wav=seam(aRoot.xz);
         float tuftNoise=a_noise(aRoot.xz*1.64);
         vec2 wind=windAt(aRoot.xz,uAnimTime);
@@ -100,13 +104,23 @@ export function makeGrass(scene, uniforms, rand) {
         float saBand=clamp(4.*s.y*s.z,0.,1.);
         vec3 baseCol=spring*s.x+summer*s.y+fall*s.z;
         baseCol=mix(baseCol,saBridge,saBand*.58);
+        // 入冬时秋色先褪成枯草色，再交给霜雪覆盖；盘末残留的夏绿也一并褪掉
+        vec3 strawTone=mix(vec3(.34,.29,.16),vec3(.60,.53,.36),aSeed.y);
+        baseCol=mix(baseCol,mix(baseCol,strawTone,.72),uWinterMix*.62);
+        float autumnFade=smoothstep(13.2,15.5,uTime)*s.y;
+        baseCol=mix(baseCol,fall,autumnFade*.95);
         vColor=baseCol*(.30+tip*.70+tuftNoise*.22+flow*(.16+.30*tip));
         vColor*=.80+.30*a_noise(aRoot.xz*.33+uAnimTime*vec2(.10,.04));
-        vColor+=vec3(.16,.12,.03)*(wav*.5+trail(aRoot.xz)*.55)*grow*tip*tip;
+        // 入冬后指针拖尾从暖金变成冷光，避免雪面上出现一条金色光带
+        vec3 glint=mix(vec3(.16,.12,.03),vec3(.32,.38,.48),winterW);
+        vColor+=glint*(wav*.5+trail(aRoot.xz)*.55)*grow*tip*tip*(1.-.45*winterW);
         vColor+=vec3(.24,.20,.09)*(cPush*.55+bRing*.85)*grow*tip;
+        // 霜先落在草尖，颜色从枯黄过渡到雪白，而不是直接刷一层灰
         float frost=wi.x*smoothstep(.75-.55*wi.x,1.,tip+.12*aSeed.y);
-        vColor=mix(vColor,vec3(.62,.69,.80)*(.75+.35*tip),clamp(frost,0.,1.)*.92);
-        vColor=mix(vColor,vColor*.72+vec3(.05,.06,.08),wi.x*.4);
+        vec3 frostCol=mix(vec3(.62,.55,.38),vec3(.83,.87,.94),snowSink);
+        vColor=mix(vColor,frostCol*(.80+.26*tip),clamp(frost,0.,1.)*.86);
+        // 薄霜只轻微压暗，避免刚入冬时草色发脏
+        vColor=mix(vColor,vColor*.88+vec3(.06,.07,.08),wi.x*.16*(1.-snowSink));
         if(grow<.005) p.y=-.20;
         gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
       }
@@ -228,10 +242,10 @@ export function makeWeather(scene, uniforms, rand) {
         float period=1./speed;
         float age=fract(aSeed.x+uAnimTime*speed);
         float born=uTime-fract(aSeed.x+uTime*speed)*period;
-        float start1=16.0+aSeed.w*3.4, start2=26.0+aSeed.w*3.0;
+        float start1=15.5+aSeed.w*3.0, start2=26.0+aSeed.w*3.0;
         float on1=step(start1,born)*step(born,19.4)*step(aSeed.z,.45)*(1.-smoothstep(19.2,20.0,uTime));
         float on2=step(start2,born)*step(aSeed.z,.55);
-        float forced=uSnowForce*step(aSeed.z,.62)*.68;
+        float forced=uSnowForce*step(aSeed.z,.72)*.78;
         float strength=s.w*max(max(on1*.55,on2*.75)*(1.-smoothstep(28.9,30.,uTime)),forced);
         vec3 p=position;
         float height=3.0+aSeed.w*5.0;

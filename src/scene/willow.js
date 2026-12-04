@@ -190,15 +190,15 @@ export function makeWillow(scene, uniforms, rand, { release, fadeAt }) {
       vY = (aSide.x < .5 ? pa : pb).y;
     }`,
     fragmentShader: `
-    uniform float uTime, uWillowReveal, uThaw, uThawStart;
+    uniform float uTime, uWillowReveal, uThaw, uThawStart, uWinterMix;
     varying float vD, vAlpha, vY;
     ${seasonGLSL}
     void main(){
       float d = abs(vD);
       float core = smoothstep(1.1, .35, d);
       float halo = exp(-d * d * .15) * .07;
-      // 暖白线条；冬天略偏冷，春回扫盘时平滑回暖
-      float winterTint = after(REL.w, 2.) * (1. - willowThaw(uThaw, uThawStart));
+      // 暖白线条；入冬先整体转冷，春回扫盘时平滑回暖
+      float winterTint = max(uWinterMix * .92, after(REL.w, 2.) * (1. - willowThaw(uThaw, uThawStart)));
       vec3 col = mix(vec3(1., .93, .80), vec3(.88, .93, 1.), winterTint);
       float grow = smoothstep(0.0, 0.34, uWillowReveal * 1.34 - vY / 5.1);
       float a = (core + halo) * vAlpha * grow * smoothstep(0.0, 0.12, uWillowReveal);
@@ -236,7 +236,7 @@ export function makeWillow(scene, uniforms, rand, { release, fadeAt }) {
     transparent: true,
     depthWrite: false,
     vertexShader: `
-    uniform float uScale, uWillowReveal, uThaw, uThawStart;
+    uniform float uScale, uWillowReveal, uThaw, uThawStart, uWinterMix;
     attribute vec4 aW, aSeed; attribute vec3 aPh; attribute float aDrop;
     varying vec3 vCol; varying float vA, vRot, vLeaf;
     ${SWAY_GLSL}
@@ -253,6 +253,9 @@ export function makeWillow(scene, uniforms, rand, { release, fadeAt }) {
       vec3 gold   = mix(vec3(.98, .72, .18), vec3(1., .86, .36), aSeed.z);
       vec3 warmAutumn = mix(gold, vec3(.92, .48, .14), step(.8, aSeed.y));
       vec3 c = mix(mix(spring, green, summer), warmAutumn, yellow);
+      // 秋叶遇寒先褪成枯色，再等积雪盖上一层白
+      vec3 straw = mix(vec3(.60,.50,.28), vec3(.78,.70,.48), aSeed.z);
+      c = mix(c, mix(c, straw, .70), uWinterMix * yellow * .85);
       float alive = bud;
       vLeaf = 1.;
       float spin = 0.;
