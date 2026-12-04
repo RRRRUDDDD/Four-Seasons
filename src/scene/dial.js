@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { GLSL_NOISE, geometry } from "../engine/gl.js";
+import { mulberry32 } from "../engine/util.js";
 import { HEIGHT, HUB, RADIUS, SEASON_GLSL, TAU } from "./constants.js";
+import { POND, makePond } from "./pond.js";
 
 export function makeDial(scene, uniforms) {
   const BEZEL = RADIUS + 0.52;
@@ -97,26 +99,18 @@ export function makeDial(scene, uniforms) {
   }
   dialRoot.add(minute, hour, dots);
 
-  const hubGroup = new THREE.Group();
+  // 中心金轴改成了金边水潭：潭体见 pond.js，这里只留一圈会发光的金沿
+  // 蒸汽用独立的随机源，不改动草坪等既有布点的随机序列
+  const pond = makePond(uniforms, mulberry32(5107));
+  const hubGroup = pond.group;
   dialRoot.add(hubGroup);
-  for (const [radius, height, y, hex] of [
-    [HUB, 0.17, 0.08, "#08090b"],
-    [HUB * 0.987, 0.021, 0.177, "#0a0b0d"]
-  ]) {
-    const mat = new THREE.MeshBasicMaterial({ color: hex });
-    const ring = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, height, 100), mat);
-    ring.position.y = y;
-    hubGroup.add(ring);
-    fadeMats.push(mat);
-  }
+  fadeMats.push(pond.bankMat);
   const hubRings = [];
-  for (const [radius, thickness, hex] of [
-    [HUB * 0.99, 0.02, "#b6a87e"],
-    [HUB * 0.57, 0.014, "#565549"]
-  ]) {
+  {
+    const hex = "#b6a87e";
     const mat = new THREE.MeshBasicMaterial({ color: hex });
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(radius, thickness, 6, 100), mat);
-    ring.position.y = 0.19;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(POND.waterR + 0.06, 0.022, 6, 110), mat);
+    ring.position.y = POND.bankY + 0.014;
     ring.rotation.x = -Math.PI / 2;
     hubGroup.add(ring);
     hubRings.push({ mat, base: new THREE.Color(hex), glow: new THREE.Color("#ffe7a6") });
@@ -142,7 +136,9 @@ export function makeDial(scene, uniforms) {
       }
       m.opacity = k;
     }
+    pond.setReveal(k);
   };
+  hubGroup.userData.pond = pond;
 
   return hubGroup;
 }

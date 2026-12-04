@@ -278,7 +278,7 @@ export function startApp(subject = seasonsSubject) {
     if (firstCycleDone) return;
     firstCycleDone = true;
     scene?.inst.announceHubUnlock?.();
-    hud.toast("🌱 首个四季轮回已完成 · 轻点中心金轴即可一键切往下一季", 3600);
+    hud.toast("🌱 首个四季轮回已完成 · 轻点中心水潭即可一键切往下一季", 3600);
   }
 
   function finishForwardWrap(toT = SEASON_TARGETS.spring) {
@@ -734,6 +734,20 @@ export function startApp(subject = seasonsSubject) {
           hud.toast("💕 把小白和小黑放到一起，它们凑头蹭了起来！", 2400);
           triggerSeasonFlow();
         }
+      } else if (ev === "pond_splash") {
+        sfx.splash(!!payload?.hot);
+        hud.bumpStats(1, 0);
+        triggerSeasonFlow();
+      } else if (ev === "pond_out") {
+        sfx.shake();
+      } else if (ev === "pond_heat") {
+        sfx.steam();
+      } else if (ev === "pond_hit" || ev === "pond_paw") {
+        sfx.paw();
+      } else if (ev === "pond_sip") {
+        sfx.sip();
+      } else if (ev === "pond_tap") {
+        sfx.plink();
       }
     });
 

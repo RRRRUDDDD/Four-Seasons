@@ -10,11 +10,13 @@ const rippleAt = (x, z) =>
   0.13 * Math.sin(z * 2.97 - x * 1.36 + 1.9) +
   0.09 * Math.sin(x * 4.13 + z * 3.23 + 0.5);
 
-export function snowHeight(x, z, weight, radius, hub) {
+// heat：水潭变成温泉后的烘化强度，潭沿四周的雪跟着化开
+export function snowHeight(x, z, weight, radius, hub, heat = 0) {
   const r = Math.hypot(x, z);
   const inner = 0.17 + 0.83 * smooth((r - hub) / 0.75);
   const round = 1 - 0.33 * smooth((r - (radius - 0.36)) / 0.36);
-  return weight * SNOW_DEPTH * (0.7 + 0.46 * rippleAt(x, z)) * inner * round;
+  const melt = heat * (1 - smooth((r - hub) / 0.7));
+  return weight * SNOW_DEPTH * (0.7 + 0.46 * rippleAt(x, z)) * inner * round * (1 - melt * 0.93);
 }
 
 export function makeSnow(scene, uniforms, seasonGLSL, radius, hub) {
@@ -52,8 +54,9 @@ export function makeSnow(scene, uniforms, seasonGLSL, radius, hub) {
       uniform vec4 uStart,uPeriods;
       attribute float aTurn,aSide;
       uniform vec2 uTrail[64];
+      uniform float uPondHeat;
       varying vec2 vXZ;
-      varying float vWeight,vSide,vHeight,vFrost;
+      varying float vWeight,vSide,vHeight,vFrost,vMelt;
       ${seasonGLSL}
       void main(){
         vec3 p=position;
@@ -65,11 +68,14 @@ export function makeSnow(scene, uniforms, seasonGLSL, radius, hub) {
         vWeight=wi.y*(1.-thaw); vFrost=wi.x*(1.-thaw);
         float inner=mix(.17,1.,smoothstep(${hub.toFixed(3)},${(hub + 0.75).toFixed(3)},r));
         float round=1.-.33*smoothstep(${(radius - 0.36).toFixed(3)},${radius.toFixed(3)},r);
-        p.y=vWeight*${SNOW_DEPTH.toFixed(2)}*(.70+.46*driftRipple(p.xz))*inner*round*(1.-aSide);
+        // 温泉四周的雪被烘化，与 snowHeight() 里的 melt 是同一条曲线
+        float melt=uPondHeat*(1.-smoothstep(${hub.toFixed(3)},${(hub + 0.7).toFixed(3)},r));
+        vMelt=melt;
+        p.y=vWeight*${SNOW_DEPTH.toFixed(2)}*(.70+.46*driftRipple(p.xz))*inner*round*(1.-aSide)*(1.-melt*.93);
         float dent=0.;
         if(vWeight>.001){
           for(int i=0;i<64;i++){ vec2 d=p.xz-uTrail[i]; dent+=exp(-dot(d,d)/.0085); }
-          p.y-=.075*min(dent,1.25)*vWeight*(1.-aSide);
+          p.y-=.075*min(dent,1.25)*vWeight*(1.-aSide)*(1.-melt);
         }
         p.y+=.004*(1.-aSide);
         vXZ=p.xz; vSide=aSide; vHeight=p.y;
@@ -78,11 +84,11 @@ export function makeSnow(scene, uniforms, seasonGLSL, radius, hub) {
     `,
     fragmentShader: /* glsl */ `
       varying vec2 vXZ;
-      varying float vWeight,vSide,vHeight,vFrost;
+      varying float vWeight,vSide,vHeight,vFrost,vMelt;
       uniform sampler2D uTextMask; uniform vec4 uTextBox; uniform float uPenX;
       ${GLSL_NOISE}
       void main(){
-        if(vFrost<.02) discard;
+        if(vFrost*(1.-vMelt)<.02) discard;
         vec3 normal=normalize(cross(dFdy(vec3(vXZ.x,vHeight,vXZ.y)),dFdx(vec3(vXZ.x,vHeight,vXZ.y))));
         normal*=normal.y<0. ? -1. : 1.;
         float skylight=.40+.60*max(0.,dot(normal,normalize(vec3(-.56,.59,.58))));
@@ -94,6 +100,8 @@ export function makeSnow(scene, uniforms, seasonGLSL, radius, hub) {
         snow=mix(vec3(.60,.63,.62),snow,max(patchy*vFrost,smoothstep(0.,.38,vWeight)));
         snow+=crisp*.026;
         snow*=1.-vSide*(.37+.19*bank);
+        // 温泉边的雪化开：贴着潭沿露出湿漉漉的深色地面，往外渐变回雪
+        snow=mix(snow,vec3(.055,.052,.040)+snow*.10,smoothstep(.12,.72,vMelt));
         vec2 tuv=(vXZ-uTextBox.xy)/max(uTextBox.zw,vec2(1e-3));
         float inBox=step(0.,tuv.x)*step(tuv.x,1.)*step(0.,tuv.y)*step(tuv.y,1.);
         float im=inBox*texture2D(uTextMask,clamp(tuv,0.,1.)).r*smoothstep(-.02,.08,vXZ.x-uPenX)*vWeight*(1.-vSide);

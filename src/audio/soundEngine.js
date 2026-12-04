@@ -39,6 +39,37 @@ export function createSoundEngine(audioState) {
     osc.stop(t0 + dur + 0.04);
   }
 
+  let noiseBuffer = null;
+  // 一段经过滤波扫频的噪声：水声、蒸汽、甩水都靠它
+  function noiseBurst({ dur = 0.5, vol = 0.08, type = "lowpass", from = 2000, to = 400, q = 0.8, delay = 0 }) {
+    const ctx = ensureContext();
+    if (!ctx || !audioState.gain) return;
+    if (!noiseBuffer || noiseBuffer.sampleRate !== ctx.sampleRate) {
+      const len = Math.floor(ctx.sampleRate * 1.2);
+      noiseBuffer = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = noiseBuffer.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    }
+    const t0 = ctx.currentTime + delay;
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuffer;
+    const filt = ctx.createBiquadFilter();
+    filt.type = type;
+    filt.Q.value = q;
+    filt.frequency.setValueAtTime(from, t0);
+    filt.frequency.exponentialRampToValueAtTime(to, t0 + dur);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t0);
+    gain.gain.linearRampToValueAtTime(vol, t0 + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    src.connect(filt);
+    filt.connect(gain);
+    gain.connect(audioState.gain);
+    // 每次从噪声里错开一点起点，听起来不重复
+    src.start(t0, Math.random() * 0.3);
+    src.stop(t0 + dur + 0.05);
+  }
+
   return {
     pet(white, ecstatic) {
       const base = white ? 659.25 : 523.25;
@@ -153,6 +184,34 @@ export function createSoundEngine(audioState) {
       [523.25, 659.25, 783.99, 987.77, 1174.66, 1567.98].forEach((f, i) =>
         playTone(f, i * 0.065, 1.35, 0.048, "sine")
       );
+    },
+    splash(hot = false) {
+      // 扑通：一阵被低通的水声加一个往下滑的"咚"，温泉的声音更闷更软
+      noiseBurst({ dur: 0.5, vol: hot ? 0.07 : 0.1, from: hot ? 1400 : 2600, to: 320 });
+      playTone(hot ? 300 : 430, 0, 0.24, 0.06, "sine", hot ? 150 : 190);
+      playTone(1046.5, 0.17, 0.12, 0.026, "sine");
+      playTone(1318.5, 0.25, 0.12, 0.02, "sine");
+      if (hot) noiseBurst({ dur: 0.9, vol: 0.03, type: "highpass", from: 3000, to: 5200, delay: 0.1 });
+    },
+    steam() {
+      noiseBurst({ dur: 0.9, vol: 0.026, type: "highpass", from: 2800, to: 5000 });
+    },
+    shake() {
+      // 甩水：一串越来越轻的断续"哗哗"
+      for (let i = 0; i < 7; i++) {
+        noiseBurst({ dur: 0.09, vol: 0.045 - i * 0.004, from: 2400, to: 1100, delay: i * 0.11 });
+      }
+    },
+    paw() {
+      playTone(880, 0, 0.1, 0.04, "sine", 520);
+      noiseBurst({ dur: 0.12, vol: 0.03, from: 1800, to: 700 });
+    },
+    sip() {
+      noiseBurst({ dur: 0.08, vol: 0.028, from: 900, to: 500 });
+      playTone(392, 0, 0.08, 0.02, "sine");
+    },
+    plink() {
+      playTone(1174.66, 0, 0.16, 0.028, "sine", 784);
     }
   };
 }

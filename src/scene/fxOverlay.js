@@ -115,6 +115,7 @@ export function createFXOverlay({ project3D, getCatWorldPos, getGustBoost }) {
   const fxMeteors = [];
   const fxLanterns = [];
   const fxRipples = [];
+  const fxDrops = [];
   const voidDust = Array.from({ length: 28 }, (_, i) => ({
     x: (Math.sin(i * 12.9898) * 43758.5453) % 1,
     y: (Math.sin(i * 78.233) * 19341.123) % 1,
@@ -127,8 +128,9 @@ export function createFXOverlay({ project3D, getCatWorldPos, getGustBoost }) {
     y: Math.abs(d.y)
   }));
 
-  function addRipple(x, y, z, color = "rgba(255,228,162,1)", maxR = 46) {
-    fxRipples.push({ x, y, z, color, maxR, age: 0, maxAge: 0.72 });
+  // solid：在浅色水面上先描一道深色底边，亮圈才看得清
+  function addRipple(x, y, z, color = "rgba(255,228,162,1)", maxR = 46, solid = false) {
+    fxRipples.push({ x, y, z, color, maxR, age: 0, maxAge: 0.72, solid });
     if (fxRipples.length > 24) fxRipples.shift();
   }
 
@@ -158,6 +160,47 @@ export function createFXOverlay({ project3D, getCatWorldPos, getGustBoost }) {
       if (fxBubbles[i].catIdx === catIdx) fxBubbles.splice(i, 1);
     }
     fxBubbles.push({ catIdx, text, age: 0, maxAge: dur, white: catIdx === 0 });
+  }
+
+  // 水珠：世界坐标下带重力的小水点，落到 floor 高度（水面或地面）就消失
+  function addSplash(x, y, z, scale = 1) {
+    const n = Math.round(22 * scale);
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * TAU;
+      const out = 0.5 + Math.random() * 1.3;
+      fxDrops.push({
+        x,
+        y: y + 0.02,
+        z,
+        vx: Math.cos(a) * out,
+        vy: 1.6 + Math.random() * 2.2,
+        vz: Math.sin(a) * out * 0.7,
+        size: 3 + Math.random() * 3.2,
+        age: 0,
+        maxAge: 0.7 + Math.random() * 0.3,
+        floor: y
+      });
+    }
+  }
+
+  function addDroplets(x, y, z, count = 10, speed = 1) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * TAU;
+      const out = (0.9 + Math.random() * 1.5) * speed;
+      fxDrops.push({
+        x,
+        y,
+        z,
+        vx: Math.cos(a) * out,
+        vy: 0.6 + Math.random() * 1.9 * speed,
+        vz: Math.sin(a) * out * 0.6,
+        size: 2.4 + Math.random() * 2.6,
+        age: 0,
+        maxAge: 0.55 + Math.random() * 0.25,
+        floor: y - 0.45
+      });
+    }
+    if (fxDrops.length > 160) fxDrops.splice(0, fxDrops.length - 160);
   }
 
   function addHearts(x, y, z, count = 6, palette = "warm") {
@@ -448,21 +491,26 @@ export function createFXOverlay({ project3D, getCatWorldPos, getGustBoost }) {
         ctx.restore();
       }
       if (isDragged && getCatGroundPos) {
-        const [gx, gy, gz] = getCatGroundPos(glowCatIdx);
+        const [gx, gy, gz, overWater] = getCatGroundPos(glowCatIdx);
         const gScr = project3D(gx, gy + 0.05, gz, W, H);
         if (gScr) {
           const pulse = 1 + 0.07 * Math.sin(animT * 7);
-          const rx = 28 * uiScale * pulse;
+          // 落点在水潭上方时换成水色，提示松手就会丢进水里
+          const rx = (overWater ? 34 : 28) * uiScale * pulse;
           const ry = rx * 0.48;
           ctx.save();
           ctx.globalCompositeOperation = "lighter";
-          ctx.strokeStyle = glowCatIdx === 0 ? "rgba(255,224,166,0.58)" : "rgba(156,204,255,0.62)";
+          ctx.strokeStyle = overWater
+            ? "rgba(200,240,255,0.82)"
+            : glowCatIdx === 0 ? "rgba(255,224,166,0.58)" : "rgba(156,204,255,0.62)";
           ctx.lineWidth = 1.6 * uiScale;
           ctx.beginPath();
           ctx.ellipse(gScr.x, gScr.y, rx, ry, 0, 0, TAU);
           ctx.stroke();
 
-          ctx.fillStyle = glowCatIdx === 0 ? "rgba(255,232,182,0.28)" : "rgba(176,216,255,0.28)";
+          ctx.fillStyle = overWater
+            ? "rgba(170,224,255,0.3)"
+            : glowCatIdx === 0 ? "rgba(255,232,182,0.28)" : "rgba(176,216,255,0.28)";
           ctx.beginPath();
           ctx.ellipse(gScr.x, gScr.y, rx * 0.52, ry * 0.52, 0, 0, TAU);
           ctx.fill();
@@ -490,6 +538,17 @@ export function createFXOverlay({ project3D, getCatWorldPos, getGustBoost }) {
       ctx.lineWidth = (2.2 * (1 - u) + 0.6) * uiScale;
       ctx.beginPath();
       ctx.ellipse(scr.x, scr.y, rad, rad * 0.56, 0, 0, TAU);
+      if (rp.solid) {
+        ctx.globalCompositeOperation = "source-over";
+        ctx.globalAlpha = (1 - u) * 0.5;
+        ctx.strokeStyle = "rgba(20,48,66,1)";
+        ctx.lineWidth = (4.6 * (1 - u) + 1.6) * uiScale;
+        ctx.stroke();
+        ctx.globalCompositeOperation = "lighter";
+        ctx.globalAlpha = (1 - u) * 0.9;
+        ctx.strokeStyle = rp.color;
+        ctx.lineWidth = (2.2 * (1 - u) + 0.6) * uiScale;
+      }
       ctx.stroke();
       ctx.restore();
     }
@@ -809,6 +868,39 @@ export function createFXOverlay({ project3D, getCatWorldPos, getGustBoost }) {
       ctx.restore();
     }
 
+    // 6.5 水花与水珠
+    for (let i = fxDrops.length - 1; i >= 0; i--) {
+      const d = fxDrops[i];
+      d.age += stepDt;
+      if (d.age >= d.maxAge) {
+        fxDrops.splice(i, 1);
+        continue;
+      }
+      d.vy -= 7.5 * stepDt;
+      d.x += d.vx * stepDt;
+      d.y += d.vy * stepDt;
+      d.z += d.vz * stepDt;
+      if (d.y < d.floor) {
+        fxDrops.splice(i, 1);
+        continue;
+      }
+      const scr = project3D(d.x, d.y, d.z, W, H);
+      if (!scr) continue;
+      const u = d.age / d.maxAge;
+      const rad = d.size * uiScale * (1 - u * 0.35);
+      ctx.save();
+      // 深色描边加白色水芯：落在浅色水面上或夜色里都看得清
+      ctx.fillStyle = `rgba(24,56,78,${(1 - u) * 0.42})`;
+      ctx.beginPath();
+      ctx.arc(scr.x, scr.y, rad * 1.45, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = `rgba(255,255,255,${(1 - u) * 0.95})`;
+      ctx.beginPath();
+      ctx.arc(scr.x, scr.y - rad * 0.15, rad, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
+
     // 7. 小猫情绪气泡
     for (let i = fxBubbles.length - 1; i >= 0; i--) {
       const b = fxBubbles[i];
@@ -851,6 +943,8 @@ export function createFXOverlay({ project3D, getCatWorldPos, getGustBoost }) {
     addBubble,
     addHearts,
     addRipple,
+    addSplash,
+    addDroplets,
     spawnSeasonal,
     spawnMeteor,
     launchLantern,

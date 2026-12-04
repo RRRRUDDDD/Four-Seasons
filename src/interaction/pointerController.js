@@ -8,8 +8,9 @@ const CURSOR_LABELS = {
   butterfly: "🦋 轻点惊起蝴蝶",
   lantern: "🏮 轻点点亮星愿"
 };
-// 首个四季轮回走完之前，中心金轴不可直接切季，悬停只提示解锁条件
-const HUB_LOCKED_LABEL = "🔒 走完一轮四季后解锁";
+// 中心水潭的悬停提示由场景按季节给出（水潭 / 温泉），后面拼上切季是否已解锁
+const HUB_UNLOCKED_SUFFIX = " · 轻点切下一季";
+const HUB_LOCKED_SUFFIX = " · 🔒 走完一轮四季后可切季";
 
 export function bindPointerController({
   canvas,
@@ -64,11 +65,14 @@ export function bindPointerController({
   function updateCursorTag(hit, clientX, clientY, hidden = false) {
     if (!cursorTag) return;
     const key = hit ? (hit.type === "cat" ? `cat${hit.catIndex}` : hit.type) : null;
+    const pondHint = key === "hub" ? sceneInst.getPondHint?.() : null;
     const label = hidden || !hit
       ? null
-      : key === "hub" && !getState().hubUnlocked
-        ? HUB_LOCKED_LABEL
-        : CURSOR_LABELS[key] || null;
+      : pondHint
+        ? pondHint + (getState().hubUnlocked ? HUB_UNLOCKED_SUFFIX : HUB_LOCKED_SUFFIX)
+        : key === "hub" && !getState().hubUnlocked
+          ? HUB_LOCKED_SUFFIX.trim()
+          : CURSOR_LABELS[key] || null;
     if (!label) {
       cursorTag.classList.remove("show");
       return;
@@ -398,6 +402,7 @@ export function bindPointerController({
       sfx.butterfly();
       onInteract?.("butterfly");
     } else if (hit.type === "hub") {
+      sceneInst.tapPond?.(hit.point);
       onAdvanceSeason?.();
     } else if (hit.type === "willow") {
       sceneInst.shakeWillow(1.3);

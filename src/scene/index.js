@@ -17,6 +17,7 @@ import {
 } from "./constants.js";
 import { makeGalaxy, makeVignette } from "./sky.js";
 import { makeDial, makeHand } from "./dial.js";
+import { POND } from "./pond.js";
 import { makeBlossoms, makeGrass, makeWeather } from "./grass.js";
 import { makeSnow, snowHeight } from "./snow.js";
 import { TREE, makeWillow } from "./willow.js";
@@ -104,7 +105,76 @@ const LINES = {
   },
   hubUnlock: {
     white: { default: ["四季转完一圈啦 ♥"] },
-    black: { default: ["金轴可以点啦 ✨"] }
+    black: { default: ["水潭可以点啦 ✨"] }
+  },
+  // 水潭：落水、划水、泡温泉、爬上岸、甩干；以及岸边围观和被甩一身水
+  pondSplash: {
+    white: {
+      spring: ["扑通！掉水里啦", "喵呜——春水好凉", "花瓣都溅起来了"],
+      summer: ["扑通！好凉快~", "夏天就要泡水呀", "喵！水花好大"],
+      autumn: ["扑通！叶子飘过来了", "秋水凉凉的…", "喵呜，头上黏了片叶子"],
+      winter: ["扑通…咦？是暖的！", "温、温泉！♥", "热水！是热水诶"]
+    },
+    black: {
+      spring: ["喂！这里有水！", "咪呜!? 冷死了", "谁把水潭放这的…"],
+      summer: ["扑通…哼，正好热", "本猫是自愿下水的", "凉快是凉快…"],
+      autumn: ["喂！叶子糊我一脸", "湿了…烦", "秋水怎么这么凉"],
+      winter: ["…是温泉？", "热的？那勉强泡一下", "谁准你把本猫丢进温泉的"]
+    }
+  },
+  pondSwim: {
+    white: { default: ["划水划水~", "我会游泳哦！", "游啊游~", "爪爪不停扑腾"] },
+    black: { default: ["哼，才不是怕水", "本猫会游泳", "赶紧上岸…", "别看着，要游了"] }
+  },
+  pondSoak: {
+    white: { default: ["温泉好舒服 ♥", "泡得毛都软了~", "再泡一会儿嘛", "暖到尾巴尖了"] },
+    black: { default: ["…勉强舒服", "就泡一下下", "别盯着看，毛湿了", "哼，这温泉还行"] }
+  },
+  pondSoakStart: {
+    white: { default: ["水变暖了！", "变成温泉啦 ♥"] },
+    black: { default: ["…水怎么热了", "变温泉了？行吧"] }
+  },
+  pondSoakEnd: {
+    white: { default: ["好想一直泡着…", "还不想出去嘛"] },
+    black: { default: ["…再泡五分钟", "哼，是水自己变凉的"] }
+  },
+  pondClimb: {
+    white: { default: ["手脚并用爬上去", "爪爪有点滑…", "上岸啦!"] },
+    black: { default: ["哼，上岸了", "这沿有点滑", "谁设计的岸"] }
+  },
+  pondShake: {
+    white: { default: ["抖抖抖——", "水珠飞走!", "甩干啦 ✨"] },
+    black: { default: ["抖掉水…", "别靠太近，甩你一身", "毛湿了，烦"] }
+  },
+  pondWatch: {
+    white: { default: ["你没事吧?", "要拉你上来吗", "扑通！好大的水花"], winter: ["掉进温泉了？", "…我也要泡"] },
+    black: { default: ["活该", "傻猫，那是水", "…要爪子拉你吗"], winter: ["泡温泉的是傻子", "…让让，本猫也要泡"] }
+  },
+  pondTogether: {
+    white: { default: ["一起游泳啦 ♥", "你也来啦~"] },
+    black: { default: ["……你怎么也下来了", "水里挤死了"] }
+  },
+  pondHit: {
+    white: { default: ["喂！甩我一身水!", "呀，我也湿掉了", "冷冷冷！"] },
+    black: { default: ["喂！别甩过来", "…本猫也湿了", "你完蛋了"] }
+  },
+  pondPet: {
+    white: { default: ["在游泳呢，别推我~", "摸鱼吗？我是猫", "扑腾扑腾"] },
+    black: { default: ["想把我按下去？", "别闹，在游泳", "再点就溅你"] }
+  },
+  pondVisit: {
+    white: {
+      spring: ["喝水水~", "有花瓣漂过来", "水有点甜"],
+      summer: ["有鱼！好大的鱼", "荷叶下面藏了鱼", "拍一下水"],
+      autumn: ["叶子在水上打转", "喝口水，有点叶子味"],
+      winter: ["温泉边上好暖和 ♥", "脚爪烤暖啦", "热气熏得想睡觉"]
+    },
+    black: {
+      spring: ["喝口水", "…水有点甜", "别跟着我"],
+      summer: ["盯着鱼…", "今天必须抓到一条", "鱼比逗猫棒老实"],
+      autumn: ["叶子别飘过来", "将就喝一口"],
+      winter: ["…就烤一会儿爪子", "暖和，仅此而已", "别告诉它我来了"]
+    }
   },
   pairNuzzle: {
     white: {
@@ -167,6 +237,8 @@ const INTRO_CAT_SETTLE = [
   { x: 0.62, z: 2.42, face: 1 },
   { x: 1.62, z: 2.32, face: -1 }
 ];
+// 水潭温泉度的采样点：潭内东、南、西、北各一处
+const HEAT_SAMPLE = [0, 1, 2, 3].map((i) => [0.6 * Math.cos(i * 1.5708), 0.6 * Math.sin(i * 1.5708)]);
 
 function thawMaskJS(phase, thaw, thawStart = 0) {
   if (thaw <= 0.0001) return 0;
@@ -210,6 +282,7 @@ function create(stage, opts) {
     uThaw: { value: 0 },
     uThawStart: { value: 0 },
     uWinterMix: { value: 0 },
+    uPondHeat: { value: 0 },
     uStart: { value: new THREE.Vector4(...SWEEPS.slice(0, -1)) },
     uPeriods: { value: new THREE.Vector4(...SWEEPS.slice(0, -1).map((t, i) => SWEEPS[i + 1] - t)) }
   };
@@ -235,6 +308,7 @@ function create(stage, opts) {
   scene.add(rim);
 
   const hub = makeDial(scene, uniforms);
+  const pond = hub.userData.pond;
   const snowCap = makeSnow(scene, uniforms, SEASON_GLSL, RADIUS, HUB);
   const bladeCount = Math.round(
     Number.isFinite(opts?.blades) && opts.blades > 0 ? opts.blades : opts?.mobile ? 14e4 : 48e4
@@ -258,12 +332,29 @@ function create(stage, opts) {
     camera: endCam
   });
 
+  // 水潭某处的"温泉度"：被冬季前沿扫过、且还没融雪回春
+  function pondHeatAt(x, z, t = lastT) {
+    const phase = (((Math.atan2(z, x) % TAU) + TAU) % TAU) / TAU;
+    const thawed = thawMaskJS(phase, uniforms.uThaw.value, uniforms.uThawStart.value);
+    return smooth((t - TL.winter - phase * (SWEEPS[4] - TL.winter) - 0.12) / 0.68) * (1 - thawed);
+  }
+
   function catSurface(x, z, t) {
+    const r = Math.hypot(x, z);
     const phase = (((Math.atan2(z, x) % TAU) + TAU) % TAU) / TAU;
     const thawed = thawMaskJS(phase, uniforms.uThaw.value, uniforms.uThawStart.value);
     // 与 winter() 的积雪厚度同步，猫才不会被突然变厚的雪埋住
     const weight = smooth((t - fronts[3](x, z) - 0.12) / 0.8) * (1 - thawed);
-    return snowHeight(x, z, weight, RADIUS, HUB) - 0.07 * weight;
+    const melt = uniforms.uPondHeat.value * (1 - smooth((r - HUB) / 0.7));
+    let h = snowHeight(x, z, weight, RADIUS, HUB, uniforms.uPondHeat.value) - 0.07 * weight * (1 - melt);
+    if (r < 1.3) {
+      // 潭内是水面，潭沿是一圈能站上去的窄台
+      const onBank = smooth((1.3 - r) / 0.19);
+      h += (POND.bankY - h) * onBank;
+      const inWater = smooth((POND.waterR + 0.012 - r) / 0.05);
+      h += (POND.waterY - 0.03 - h) * inWater;
+    }
+    return h;
   }
 
   const cats = [makeCat(scene, true, catSurface), makeCat(scene, false, catSurface)];
@@ -293,6 +384,7 @@ function create(stage, opts) {
   const summonMeet = { at: -99, count: 0 };
   const wandState = { active: false, x: 0, z: 0, trail: [] };
   const dragCat = { idx: -1, planeY: 0.55, offsetX: 0, offsetZ: 0, lastSparkAt: 0 };
+  const touchMark = { x: 99, z: 99, at: -99 };
   let onEventCb = null;
   let introState = null;
   let introExit = null;
@@ -544,7 +636,8 @@ function create(stage, opts) {
     if (it >= INTRO_SPRING_START + 0.05 && !introFxMarks.springReturn) {
       introFxMarks.springReturn = true;
       triggerBurst(0, 0, 1.15);
-      fx.addRipple(0, 0.26, 0, "rgba(255,232,172,0.95)", 72);
+      pond.ripple(0, 0, 1.4);
+      fx.addRipple(0, POND.waterY + 0.02, 0, "rgba(255,232,172,0.95)", 72);
       fx.spawnSeasonal(0, 1.0, 0.4, 24, 3.0, SPRING_TARGET_T, { lifeScale: 0.72 });
     }
 
@@ -688,12 +781,25 @@ function create(stage, opts) {
     getGustBoost: () => gustBoost
   });
 
-  function say(idx, group, dur = 2.0) {
+  // season：水里的猫按脚下的水温挑词（温泉说温泉的台词），不传就按当前季节
+  function say(idx, group, dur = 2.0, season) {
     const byCat = LINES[group] && LINES[group][idx === 0 ? "white" : "black"];
     if (!byCat) return;
-    const season = getSeasonName(lastT);
-    const pool = byCat[season] || byCat.default;
+    const pool = byCat[season || getSeasonName(lastT)] || byCat.default;
     if (pool && pool.length) fx.addBubble(idx, pickRandom(pool), dur);
+  }
+
+  const pondQueue = []; // 水潭互动里错开半拍的台词和动作 { t, run }
+  const soakLineAt = [-99, -99];
+  const _peekExit = [[0, 0], [0, 0]];
+  const _dropPos = [0, 0, 0, 0];
+
+  // 潭沿上适合站的位置：贴着落水点，但收在潭的左侧或右侧（猫的贴图只能朝左/朝右）
+  function bankSpot(x, z) {
+    const a = Math.atan2(z, x);
+    const off = Math.max(-0.5, Math.min(0.5, a < 0 ? a + Math.PI : a - Math.PI));
+    const side = x >= 0 ? Math.max(-0.5, Math.min(0.5, a)) : Math.PI + off;
+    return [Math.cos(side) * 1.06, Math.sin(side) * 1.06];
   }
 
   function pickPairKind() {
@@ -718,6 +824,8 @@ function create(stage, opts) {
   function startPairPlay(kind) {
     if (!cats[0] || !cats[1]) return false;
     if (cats[0].isDragged() || cats[1].isDragged() || cats[0].isAirborne() || cats[1].isAirborne()) return false;
+    // 有猫正在水潭里扑腾时不安排双猫贴贴
+    if (cats[0].isPondBusy() || cats[1].isPondBusy()) return false;
     const [wx, wy, wz] = cats[0].getWorldPos();
     const [bx, by, bz] = cats[1].getWorldPos();
     const mx = (wx + bx) * 0.5;
@@ -833,7 +941,12 @@ function create(stage, opts) {
       if (Math.hypot(treeScr.x - px, treeScr.y - py) < treeR) return { type: "willow" };
     }
 
-    // 5. 表盘中心金轴、麦穗指针、外圈刻度环、草坪/雪地
+    // 5. 中心水潭、麦穗指针、外圈刻度环、草坪/雪地
+    // 水潭不随积雪升高，单独用水面平面求交，入冬后点击才不会偏出去
+    const pondPt = rayToDial(nx, ny, POND.waterY);
+    if (pondPt && Math.hypot(pondPt.x, pondPt.z) <= HUB + 0.16) {
+      return { type: "hub", point: pondPt };
+    }
     const pt = rayToDial(nx, ny, lastT >= TL.winter && uniforms.uThaw.value < 0.5 ? 0.36 : 0.2);
     if (pt) {
       const r = Math.hypot(pt.x, pt.z);
@@ -876,6 +989,14 @@ function create(stage, opts) {
     const cat = cats[idx];
     if (!cat) return null;
     const res = cat.pet(lastAnimT);
+    if (res && res.wet) {
+      // 泡在水里还被点：只能原地扑腾两下，不会从水里站起来
+      pond.ripple(res.x, res.z, 1.2);
+      fx.addSplash(res.x, POND.waterY, res.z, 0.5);
+      fx.addHearts(res.x, res.y, res.z, 4, idx === 0 ? "warm" : "blue");
+      say(idx, "pondPet", 1.8);
+      return { ...res, twinCuddle: false, pairKind: null };
+    }
     fx.addHearts(res.x, res.y, res.z, res.ecstatic ? 12 : 6, idx === 0 ? "warm" : "blue");
     fx.addRipple(res.x, res.y - 0.5, res.z, idx === 0 ? "rgba(255,212,158,1)" : "rgba(156,204,255,1)", 40);
     say(idx, res.ecstatic ? "petEcstatic" : res.combo >= 2 ? "petMore" : "petSoft", 2.1);
@@ -936,7 +1057,17 @@ function create(stage, opts) {
     dragCat.offsetZ *= 0.86;
     const pt = projectPointerToDial(nx, ny, dragCat.planeY);
     if (!pt) return;
-    const [tx, tz] = clampToDial(pt[0] + dragCat.offsetX, pt[1] + dragCat.offsetZ);
+    let [tx, tz] = clampToDial(pt[0] + dragCat.offsetX, pt[1] + dragCat.offsetZ, 0.2);
+    // 指到水潭上方时改用水面平面求交：猫才会真的悬在指尖下方的水面上，
+    // 而不是被高处的拖拽平面带着往镜头这边偏出去
+    const wp = rayToDial(nx, ny, POND.waterY);
+    if (wp) {
+      const k = smooth((POND.waterR + 0.3 - Math.hypot(wp.x, wp.z)) / 0.4);
+      if (k > 0) {
+        tx += (wp.x - tx) * k;
+        tz += (wp.z - tz) * k;
+      }
+    }
     cat.moveDrag(tx, tz);
     hover.active = true;
     hover.x = tx;
@@ -951,11 +1082,15 @@ function create(stage, opts) {
   function endDragCat() {
     if (dragCat.idx < 0) return false;
     const idx = dragCat.idx;
+    const cat = cats[idx];
     dragCat.idx = -1;
     dragCat.offsetX = 0;
     dragCat.offsetZ = 0;
     hover.catIndex = -1;
-    return !!cats[idx]?.endDrag();
+    // 松手时正悬在水潭上方：丢进水里，让它自己划水再爬上来
+    const [px, , pz] = cat.getWorldPos();
+    if (Math.hypot(px, pz) < POND.waterR - 0.12 && cat.dropInWater()) return true;
+    return !!cat.endDrag();
   }
 
   function dropLure(x, z) {
@@ -1033,7 +1168,8 @@ function create(stage, opts) {
 
   function pulseHub(tForParticles = lastT) {
     triggerBurst(0, 0, 1.35);
-    fx.addRipple(0, 0.26, 0, "rgba(255,228,156,1)", 72);
+    pond.ripple(0, 0, 1.6);
+    fx.addRipple(0, POND.waterY + 0.02, 0, "rgba(255,228,156,1)", 72);
     fx.spawnSeasonal(0, 0.9, 0, 26, 2.2, tForParticles);
   }
 
@@ -1171,6 +1307,103 @@ function create(stage, opts) {
     lure: null,
     wand: null,
     hover: null,
+    // 水潭：同伴是否在水里、围观中的同伴站在哪（水里的猫朝那边爬上岸）
+    otherInPond: false,
+    pondExit: null,
+    pondHeat(x, z) {
+      return pondHeatAt(x, z, envT);
+    },
+    onPondSplash(white, x, z, soaking) {
+      const idx = white ? 0 : 1;
+      const otherIdx = 1 - idx;
+      const other = cats[otherIdx];
+      const hot = soaking;
+      pond.ripple(x, z, 2.4);
+      fx.addSplash(x, POND.waterY, z, soaking ? 0.8 : 1);
+      fx.addRipple(x, POND.waterY + 0.02, z, soaking ? "rgba(255,236,200,1)" : "rgba(190,232,255,1)", 64, true);
+      say(idx, "pondSplash", 2.2, soaking ? "winter" : undefined);
+      // 另一只猫：先喊一句，再跑到潭边围观；两只都在水里就改成一起游
+      pondQueue.push({
+        t: 0.55,
+        run: () => {
+          if (!other.isInPond()) say(otherIdx, "pondWatch", 2.0, hot ? "winter" : undefined);
+        }
+      });
+      if (other.isInPond()) {
+        pondQueue.push({ t: 1.5, run: () => say(otherIdx, "pondTogether", 2.2) });
+      } else {
+        const spot = bankSpot(x, z);
+        other.peekPond(spot[0], spot[1]);
+      }
+      if (onEventCb) onEventCb("pond_splash", { idx, hot: soaking });
+    },
+    onPondPaddle(white, x, z, soaking) {
+      pond.ripple(x, z, soaking ? 0.5 : 0.45);
+      if (!soaking) return;
+      const idx = white ? 0 : 1;
+      fx.addHearts(x, POND.waterY + 0.4, z, 1, "warm");
+      if (lastAnimT - soakLineAt[idx] > 3.2) {
+        soakLineAt[idx] = lastAnimT;
+        say(idx, "pondSoak", 2.4);
+      }
+    },
+    onPondSoak(white, x, z) {
+      say(white ? 0 : 1, "pondSoakStart", 2.4);
+      fx.addHearts(x, POND.waterY + 0.4, z, 5, "warm");
+      if (onEventCb) onEventCb("pond_heat");
+    },
+    onPondClimb(white, soaking) {
+      say(white ? 0 : 1, soaking ? "pondSoakEnd" : "pondClimb", 1.7);
+    },
+    onPondOut(white, x, z) {
+      const idx = white ? 0 : 1;
+      const gy = catSurface(x, z, envT);
+      fx.addDroplets(x, gy + 0.42, z, 16);
+      fx.addRipple(x, gy + 0.06, z, white ? "rgba(255,222,158,0.9)" : "rgba(156,204,255,0.9)", 40);
+      say(idx, "pondShake", 1.5);
+      // 甩水时离得近的同伴遭殃：被甩一身水，往后跳开
+      const other = cats[1 - idx];
+      const [ox, , oz] = other.getWorldPos();
+      if (Math.hypot(ox - x, oz - z) < 1.75 && other.splashAway(x, z)) {
+        const [nx, ny, nz] = other.getWorldPos();
+        fx.addDroplets(nx, ny + 0.4, nz, 10);
+        fx.addHearts(nx, ny + 0.6, nz, 3, "blue");
+        const hitIdx = 1 - idx;
+        pondQueue.push({ t: 0.3, run: () => say(hitIdx, "pondHit", 2.0) });
+        if (onEventCb) onEventCb("pond_hit");
+      }
+      if (onEventCb) onEventCb("pond_out", { idx });
+    },
+    onPondPaw(white, x, z) {
+      // 伸爪子拍水面：拍在潭沿朝潭心的一侧
+      const px = x * 0.82;
+      const pz = z * 0.82;
+      pond.ripple(px, pz, 0.6);
+      fx.addDroplets(px, POND.waterY + 0.02, pz, 4, 0.35);
+      if (onEventCb) onEventCb("pond_paw");
+    },
+    onPondSip(white, x, z) {
+      pond.ripple(x * 0.78, z * 0.78, 0.28);
+      if (onEventCb) onEventCb("pond_sip");
+    },
+    onPondWarm(white, x, z) {
+      fx.addHearts(x, POND.bankY + 0.55, z, 2, white ? "warm" : "blue");
+    },
+    onPondVisit(white, kind) {
+      say(white ? 0 : 1, "pondVisit", 2.2, kind === "warm" ? "winter" : undefined);
+    },
+    // 闲逛的猫偶尔想去水潭边：喝水 / 看鱼，冬天在温泉沿上取暖
+    pickPondVisit(white) {
+      const other = cats[white ? 1 : 0];
+      const om = other.getMode();
+      // 同伴正占着水潭或潭沿时就不去凑热闹
+      if (other.isPondBusy() || om === "pond_visit" || om === "pond_peek") return null;
+      const a = (Math.random() - 0.5) * 0.9;
+      const side = Math.random() < 0.5 ? a : Math.PI + a;
+      const heat = uniforms.uPondHeat.value;
+      const kind = heat > 0.6 ? "warm" : Math.random() < 0.55 ? "drink" : "watch";
+      return { kind, x: Math.cos(side) * 1.06, z: Math.sin(side) * 1.06 };
+    },
     onTouchLure(white, x, z) {
       const idx = white ? 0 : 1;
       const gy = catSurface(x, z, envT);
@@ -1230,7 +1463,7 @@ function create(stage, opts) {
       const other = cats[1 - idx];
       const [ox, oy, oz] = other.getWorldPos();
       const d = Math.hypot(ox - x, oz - z);
-      const twinCuddle = d < 1.35 && !other.isAirborne() && !other.isDragged();
+      const twinCuddle = d < 1.35 && !other.isAirborne() && !other.isDragged() && !other.isPondBusy();
       if (twinCuddle) {
         cats[idx].nuzzleWith(ox);
         other.nuzzleWith(x);
@@ -1336,7 +1569,8 @@ function create(stage, opts) {
     },
     welcomePlayable() {
       welcomeGlow = 1.0;
-      fx.addRipple(0, 0.24, 0, "rgba(255,228,158,0.82)", 60);
+      pond.ripple(0, 0, 1.2);
+      fx.addRipple(0, POND.waterY + 0.02, 0, "rgba(255,228,158,0.82)", 60);
       fx.spawnSeasonal(0, 0.95, 0.2, 16, 2.4, SPRING_TARGET_T);
     },
     getSeasonName,
@@ -1369,6 +1603,14 @@ function create(stage, opts) {
     announceHubUnlock() {
       say(0, "hubUnlock", 2.8);
       say(1, "hubUnlock", 2.8);
+    },
+    // 轻点水潭：指尖点出一圈涟漪
+    tapPond(point) {
+      pond.ripple(point.x, point.z, 0.9);
+      if (onEventCb) onEventCb("pond_tap");
+    },
+    getPondHint() {
+      return uniforms.uPondHeat.value > 0.6 ? "♨️ 温泉 · 拖猫来泡汤" : "💧 水潭 · 拖猫入水";
     },
     hitTest,
     petCat,
@@ -1451,6 +1693,7 @@ function create(stage, opts) {
     resetCats(t) {
       activeLure = null;
       dragCat.idx = -1;
+      pondQueue.length = 0;
       cats.forEach((c) => c.resetScript(t));
     },
     drawFX(ctx, W, H, t, animT, dt) {
@@ -1462,9 +1705,15 @@ function create(stage, opts) {
         wandTrail: wandState.trail,
         hoveredCatIdx: hover.catIndex,
         draggedCatIdx: dragCat.idx,
+        // 第 4 位标记落点是不是水面：拖到水潭上方时落点圈换成水色
         getCatGroundPos: (idx) => {
           const [x, , z] = cats[idx].getWorldPos();
-          return [x, catSurface(x, z, lastT), z];
+          const overWater = Math.hypot(x, z) < POND.waterR;
+          _dropPos[0] = x;
+          _dropPos[1] = overWater ? POND.waterY : catSurface(x, z, lastT);
+          _dropPos[2] = z;
+          _dropPos[3] = overWater ? 1 : 0;
+          return _dropPos;
         },
         introVisual
       });
@@ -1505,6 +1754,14 @@ function create(stage, opts) {
         windReactions.splice(i, 1);
         cats.forEach((c) => c.reactWind());
         if (wr.line) fx.addBubble(Math.random() < 0.5 ? 0 : 1, wr.line, 2.0);
+      }
+
+      for (let i = pondQueue.length - 1; i >= 0; i--) {
+        const q = pondQueue[i];
+        q.t -= stepDt;
+        if (q.t > 0) continue;
+        pondQueue.splice(i, 1);
+        q.run();
       }
 
       welcomeGlow *= Math.exp(-stepDt * 2.1);
@@ -1592,9 +1849,27 @@ function create(stage, opts) {
         angle.value = getHandAngle(effectiveT);
       }
       hand.rotation.y = -angle.value;
-      const hubThawFade = 1 - smooth(uniforms.uThaw.value / 0.65);
-      hub.position.y = 0.22 * smooth((effectiveT - TL.winter) / 2.4) * hubThawFade;
-      hand.position.y = 0.055 + hub.position.y;
+      // 入冬只有麦穗指针随积雪抬高；水潭不升降，金沿本来就高出四周的雪
+      const winterLift = smooth((effectiveT - TL.winter) / 2.4) * (1 - smooth(uniforms.uThaw.value / 0.65));
+      hand.position.y = 0.055 + 0.22 * winterLift;
+
+      // 水潭整体的温泉度取潭沿四处的平均，化雪只认这一个标量
+      let pondHeat = 0;
+      for (let i = 0; i < 4; i++) pondHeat += pondHeatAt(HEAT_SAMPLE[i][0], HEAT_SAMPLE[i][1], effectiveT);
+      uniforms.uPondHeat.value = pondHeat * 0.25;
+
+      // 指针或拖拽中的猫悬在水面上：按出小凹坑，划过时留下一圈圈涟漪
+      if (hover.active && Math.hypot(hover.x, hover.z) < POND.waterR - 0.03) {
+        pond.touch(hover.x, hover.z, hover.strength);
+        if (lastAnimT - touchMark.at > 0.22 && Math.hypot(hover.x - touchMark.x, hover.z - touchMark.z) > 0.2) {
+          touchMark.x = hover.x;
+          touchMark.z = hover.z;
+          touchMark.at = lastAnimT;
+          pond.ripple(hover.x, hover.z, 0.35);
+        }
+      } else {
+        pond.clearTouch();
+      }
 
       if (activeFrame) {
         applyWorldReveal(
@@ -1681,6 +1956,16 @@ function create(stage, opts) {
       _otherPos[0][1] = pos1[2];
       _otherPos[1][0] = pos0[0];
       _otherPos[1][1] = pos0[2];
+      // 水潭：告诉每只猫同伴是不是在水里、围观中的同伴站在哪；锦鲤和漂浮物据此让开
+      catEnvWhite.otherInPond = cats[1].isInPond();
+      catEnvBlack.otherInPond = cats[0].isInPond();
+      _peekExit[0][0] = pos1[0];
+      _peekExit[0][1] = pos1[2];
+      _peekExit[1][0] = pos0[0];
+      _peekExit[1][1] = pos0[2];
+      catEnvWhite.pondExit = cats[1].getMode() === "pond_peek" ? _peekExit[0] : null;
+      catEnvBlack.pondExit = cats[0].getMode() === "pond_peek" ? _peekExit[1] : null;
+      pond.setSwim(catEnvWhite.otherInPond, catEnvBlack.otherInPond);
 
       const white = cats[0].update(effectiveT, stepDt, animT, catEnvWhite);
       const black = cats[1].update(effectiveT, stepDt, animT, catEnvBlack);

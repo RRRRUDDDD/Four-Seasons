@@ -4,8 +4,24 @@ import { canvasTex } from "../engine/gl.js";
 var CW = 192;
 var CH = 128;
 var GROUND = 112;
-var FRAMES = { walk: 8, run: 6, sit: 6, crouch: 6, leap: 1, cuddle: 6, dangle: 6, groom: 6 };
-var RATE = { walk: 1.7, run: 3.1, sit: 0.45, crouch: 1.3, leap: 1, cuddle: 0.35, dangle: 1.9, groom: 0.55 };
+var FRAMES = { walk: 8, run: 6, sit: 6, crouch: 6, leap: 1, cuddle: 6, dangle: 6, groom: 6, swim: 6, soak: 6, shake: 4, drink: 4 };
+var RATE = { walk: 1.7, run: 3.1, sit: 0.45, crouch: 1.3, leap: 1, cuddle: 0.35, dangle: 1.9, groom: 0.55, swim: 2.6, soak: 0.7, shake: 3.4, drink: 3 };
+// 水潭动作的贴图不赶启动：开场那段时间里分帧慢慢烘，真要用到而还没烘时再同步补上
+var POND_ACTIONS = { swim: 1, soak: 1, shake: 1, drink: 1 };
+var bakeQueue = [];
+var bakeScheduled = false;
+function scheduleBake() {
+  if (bakeScheduled || !bakeQueue.length) return;
+  bakeScheduled = true;
+  const run = () => {
+    bakeScheduled = false;
+    const start = performance.now();
+    while (bakeQueue.length && performance.now() - start < 6) bakeQueue.shift()();
+    scheduleBake();
+  };
+  if (typeof requestIdleCallback === "function") requestIdleCallback(run, { timeout: 800 });
+  else setTimeout(run, 40);
+}
 export const HEART = { t0: 25.3, t1: 27.1, x: 1.88, z: 3.38, k: 1.8 / 32, stretch: 1.8, widen: 0 };
 // 双猫最终依偎点：爱心 z 向几何中心，精灵立姿会把猫身上移，屏幕上看正好落在爱心中间
 export const HEART_CENTER = { x: HEART.x, z: 4.0 };
@@ -177,6 +193,56 @@ function pose(action, ph) {
       tail: [70, 90, 52, 98 + 5 * s, 40, 109 + 4 * c, 32 + 6 * s, 115 - 3 * c]
     };
   }
+  // 划水：水线就是贴图原点所在的 y=112，水面以下是实心不透明的，会被深度测试挡掉，
+  // 所以只画露在水面上的头、背脊和交替拍水的前爪
+  if (action === "swim") {
+    const paddle = Math.sin(ph);
+    return {
+      body: [86, 108, 30, 9, 0.04 * paddle],
+      head: [120, 86 + 1.5 * paddle, 21],
+      ear: 0.15,
+      neck: [104, 101, 114, 90, 15],
+      legs: [leg(104, 106, 126 + 6 * paddle, 101 - 5 * Math.max(0, paddle), true), leg(96, 107, 112 - 6 * paddle, 104 - 5 * Math.max(0, -paddle), true)],
+      tail: [58, 109, 50, 111, 44, 110, 34 + 2 * s, 109]
+    };
+  }
+  // 泡温泉：只露出个脑袋，眯着眼享受
+  if (action === "soak") {
+    const bob = Math.sin(ph);
+    return {
+      body: [84, 112, 26, 6, 0],
+      head: [110, 88 + 2 * bob, 22],
+      ear: 0.05,
+      neck: [98, 102, 106, 92, 14],
+      legs: [leg(98, 108, 124 + 3 * bob, 106, true)],
+      tail: [56, 112, 48, 113, 42, 112, 36, 111],
+      closed: true
+    };
+  }
+  // 甩水：站定后脑袋左右甩、耳朵向后压
+  if (action === "shake") {
+    const sw = Math.sin(ph);
+    return {
+      body: [86 + 1.5 * sw, 94, 31, 13, 0.06 * sw],
+      head: [124 + 7 * sw, 84 + Math.abs(sw) * 2, 20],
+      ear: 0.8,
+      legs: [leg(104, 100, 110, GROUND, false), leg(64, 100, 60, GROUND, false), leg(108, 100, 114, GROUND, true), leg(68, 101, 64, GROUND, true)],
+      tail: [54, 98, 42, 92, 30, 104 + 6 * sw, 20, 96 + 8 * sw],
+      closed: true
+    };
+  }
+  // 喝水：站在潭沿上把头探到水面上，舌头一伸一缩
+  if (action === "drink") {
+    const lap = Math.sin(ph);
+    return {
+      body: [82, 92, 31, 12.5, 0.14],
+      head: [128, 105 + 1.5 * lap, 19],
+      ear: 0.5,
+      legs: [leg(104, 102, 112, GROUND, false), leg(62, 99, 70, GROUND, false), leg(108, 102, 116, GROUND, true), leg(58, 100, 66, GROUND, true)],
+      tail: [54, 96, 40, 96, 30, 98 + 8 * s, 18, 92 + 10 * s],
+      tongue: lap > 0.2
+    };
+  }
   return {
     body: [90, 80, 37, 14, 0],
     head: [127, 68, 20],
@@ -226,6 +292,16 @@ function paintCat(ctx, P, white) {
   if (P.tailLow) drawTail();
   const [hx, hy, hr] = P.head, back = P.ear;
   ctx.fillStyle = fur;
+  if (P.neck) {
+    // 探头喝水、露头游泳时身子在水面下，脖子要把露出来的头和背脊连上
+    const [n1, n2, n3, n4, nw] = P.neck;
+    ctx.strokeStyle = fur;
+    ctx.lineWidth = nw;
+    ctx.beginPath();
+    ctx.moveTo(n1, n2);
+    ctx.lineTo(n3, n4);
+    ctx.stroke();
+  }
   for (const [ex, lean] of [[-0.55, -0.25 - back * 0.4], [0.42, 0.18 - back * 0.3]]) {
     const x = hx + ex * hr, y = hy - hr * 0.62;
     ctx.beginPath();
@@ -247,6 +323,13 @@ function paintCat(ctx, P, white) {
   ctx.beginPath();
   ctx.ellipse(hx + hr * 0.52, hy + hr * 0.38, hr * 0.52, hr * 0.42, 0, 0, Math.PI * 2);
   ctx.fill();
+  if (P.tongue) {
+    ctx.fillStyle = "#f29aa6";
+    ctx.beginPath();
+    ctx.ellipse(hx + hr * 1.0, hy + hr * 0.5, hr * 0.15, hr * 0.2, 0.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = fur;
+  }
   if (P.closed) {
     ctx.strokeStyle = white ? "#4b463c" : "#e7d46a";
     ctx.lineWidth = 2.2;
@@ -316,11 +399,15 @@ function getShadowTexture() {
     ctx.fillRect(0, 0, size, size);
   });
 }
-export function clampToDial(x, z) {
+export function clampToDial(x, z, minR = 1.44, maxStep = Infinity) {
   const r = Math.hypot(x, z);
-  const minR = 1.44, maxR = 5.62;
+  const maxR = 5.62;
   if (r < 1e-4) return [0, minR];
-  if (r < minR) return [x / r * minR, z / r * minR];
+  if (r < minR) {
+    // 已经在禁入圈里（比如刚从潭沿下来）：每帧最多往外走 maxStep，而不是一步弹到圈上
+    const k = Math.min(minR, r + maxStep) / r;
+    return [x * k, z * k];
+  }
   if (r > maxR) return [x / r * maxR, z / r * maxR];
   return [x, z];
 }
@@ -329,18 +416,38 @@ function stepOnDial(x, z, tx, tz, maxStep) {
   const dist = Math.hypot(dx, dz);
   if (dist < 1e-4) return [x, z];
   const mv = Math.min(dist, maxStep);
-  let [nx, nz] = clampToDial(x + dx / dist * mv, z + dz / dist * mv);
+  let [nx, nz] = clampToDial(x + dx / dist * mv, z + dz / dist * mv, 1.44, mv);
   if (Math.hypot(nx - x, nz - z) < mv * 0.35 && dist > 0.2) {
     const r = Math.hypot(x, z) || 1;
     const dir = x * dz - z * dx >= 0 ? 1 : -1;
-    [nx, nz] = clampToDial(x + (-z / r) * dir * mv, z + (x / r) * dir * mv);
+    [nx, nz] = clampToDial(x + (-z / r) * dir * mv, z + (x / r) * dir * mv, 1.44, mv);
   }
   return [nx, nz];
 }
 export function makeCat(scene, white, surfaceHeight) {
   const tex = {};
-  for (const [action, n] of Object.entries(FRAMES))
-    tex[action] = Array.from({ length: n }, (_, i) => frameTex(action, i / n * Math.PI * 2, white));
+  for (const [action, n] of Object.entries(FRAMES)) {
+    if (!POND_ACTIONS[action]) {
+      tex[action] = Array.from({ length: n }, (_, i) => frameTex(action, i / n * Math.PI * 2, white));
+      continue;
+    }
+    tex[action] = new Array(n);
+    for (let i = 0; i < n; i++) {
+      bakeQueue.push(() => {
+        tex[action][i] ??= frameTex(action, i / n * Math.PI * 2, white);
+      });
+    }
+  }
+  scheduleBake();
+  function frameOf(action, idx) {
+    const list = tex[action];
+    const map = list[idx % list.length];
+    if (map) return map;
+    // 还没轮到闲时烘焙就要用：现在同步补齐这一组
+    const n = FRAMES[action];
+    for (let i = 0; i < n; i++) list[i] ??= frameTex(action, i / n * Math.PI * 2, white);
+    return list[idx % n];
+  }
   const material2 = new THREE.SpriteMaterial({ map: tex.sit[0], alphaTest: 0.1, transparent: true, depthWrite: false });
   // 单朝向纹理 + UV 水平翻转，避免为每个动作再烘一份镜像贴图
   function setFacingMap(face) {
@@ -368,11 +475,16 @@ export function makeCat(scene, white, surfaceHeight) {
     summonGoal: [init.x, init.z],
     dragTarget: [init.x, init.z],
     groomRole: "rest", tagC: [0, 0], tagR: 1, tagAng: 0, tagDir: 1, tagSpd: 2.4,
-    vx: 0, vz: 0, vAir: 0, swing: 0, swingV: 0, pickupBoost: 0, landSquash: 0
+    vx: 0, vz: 0, vAir: 0, swing: 0, swingV: 0, pickupBoost: 0, landSquash: 0,
+    pond: null, soaking: false, visitKind: "", visitGoal: [init.x, init.z], visitHold: 0, visitTick: 0, lastPondVisitAt: -60
   };
   let lastAnimT = 0;
   let introPose = null;
   const _pos = [0, 0, 0];
+  const held = () => st.mode === "drag" || st.mode === "drop";
+  // 真的泡在水里：落水、划水、爬上岸，这几步谁都不能打断
+  const inWater = () => st.mode === "pond_fall" || st.mode === "pond_swim" || st.mode === "pond_climb";
+  const pondBusy = () => inWater() || st.mode === "pond_shake";
   function startLeap(tx, tz, h = 0.48, dur = 0.48) {
     const [cx, cz] = clampToDial(tx, tz);
     st.mode = "pounce";
@@ -384,9 +496,28 @@ export function makeCat(scene, white, surfaceHeight) {
     st.face = cx >= st.x ? 1 : -1;
     st.blend = 1;
   }
+  // 水潭边的自发行为：走到潭沿上喝水 / 看鱼 / 取暖（可以被呼唤、逗猫打断）
+  function startVisit(kind, tx, tz) {
+    if (held() || pondBusy()) return false;
+    st.visitKind = kind;
+    st.visitGoal[0] = tx;
+    st.visitGoal[1] = tz;
+    st.visitHold = 0;
+    st.mode = "pond_visit";
+    // 时限按路程给，还要留出绕开潭沿水面多走的余量
+    st.timer = 3.5 + Math.hypot(tx - st.x, tz - st.z) / 1.2;
+    st.face = tx >= st.x ? 1 : -1;
+    st.blend = 1;
+    st.lastPondVisitAt = lastAnimT;
+    return true;
+  }
   return {
     white,
     pet(nowAnim) {
+      // 泡在水里时被点：不打断游泳，交给场景去扑腾水花
+      if (inWater()) {
+        return { x: cat.position.x, y: cat.position.y + 0.3, z: cat.position.z, wet: true, ecstatic: false, combo: 0 };
+      }
       st.petCombo = nowAnim - st.lastPetAt < 2.6 ? st.petCombo + 1 : 1;
       const combo = st.petCombo;
       st.lastPetAt = nowAnim;
@@ -404,7 +535,7 @@ export function makeCat(scene, white, surfaceHeight) {
       return { x: cat.position.x, y: cat.position.y + 0.65, z: cat.position.z, ecstatic: false, combo };
     },
     nuzzleWith(otherX, dur = 2.9) {
-      if (st.mode === "drag" || st.mode === "drop") return;
+      if (held() || pondBusy()) return;
       st.mode = "pair_nuzzle";
       st.timer = dur;
       st.face = otherX >= st.x ? 1 : -1;
@@ -413,7 +544,7 @@ export function makeCat(scene, white, surfaceHeight) {
       st.lastPairAt = lastAnimT;
     },
     napWith(otherX, dur = 5.5) {
-      if (st.mode === "drag" || st.mode === "drop") return;
+      if (held() || pondBusy()) return;
       st.mode = "pair_nap";
       st.timer = dur;
       st.face = otherX >= st.x ? 1 : -1;
@@ -422,7 +553,7 @@ export function makeCat(scene, white, surfaceHeight) {
       st.lastPairAt = lastAnimT;
     },
     groomWith(otherX, role = "lick", dur = 3.8) {
-      if (st.mode === "drag" || st.mode === "drop") return;
+      if (held() || pondBusy()) return;
       st.mode = "pair_groom";
       st.timer = dur;
       st.groomRole = role;
@@ -432,7 +563,7 @@ export function makeCat(scene, white, surfaceHeight) {
       st.lastPairAt = lastAnimT;
     },
     tagAround(cx, cz, radius = 1.2, dir = 1, dur = 4.2) {
-      if (st.mode === "drag" || st.mode === "drop") return;
+      if (held() || pondBusy()) return;
       st.mode = "pair_tag";
       st.timer = dur;
       st.tagC = [cx, cz];
@@ -444,14 +575,14 @@ export function makeCat(scene, white, surfaceHeight) {
       st.lastPairAt = lastAnimT;
     },
     followWith(dur = 5) {
-      if (st.mode === "drag" || st.mode === "drop") return;
+      if (held() || pondBusy()) return;
       st.mode = "follow";
       st.timer = dur;
       st.blend = 1;
       st.lastPairAt = lastAnimT;
     },
     summonTo(tx, tz) {
-      if (st.mode === "drag" || st.mode === "drop") return;
+      if (held() || pondBusy()) return;
       const [cx, cz] = clampToDial(tx, tz);
       st.summonGoal = [cx, cz];
       st.mode = "summon";
@@ -460,7 +591,8 @@ export function makeCat(scene, white, surfaceHeight) {
       st.blend = 1;
     },
     startDrag(tx, tz) {
-      const [cx, cz] = clampToDial(tx, tz);
+      // 拖拽目标允许越过潭沿：猫可以一直拎到水面上方再松手
+      const [cx, cz] = clampToDial(tx, tz, 0.2);
       st.mode = "drag";
       st.blend = 1;
       st.dragTarget = [cx, cz];
@@ -475,7 +607,7 @@ export function makeCat(scene, white, surfaceHeight) {
     },
     moveDrag(tx, tz) {
       if (st.mode !== "drag") return;
-      const [cx, cz] = clampToDial(tx, tz);
+      const [cx, cz] = clampToDial(tx, tz, 0.2);
       st.dragTarget = [cx, cz];
     },
     endDrag() {
@@ -497,7 +629,7 @@ export function makeCat(scene, white, surfaceHeight) {
       return st.mode === "drag";
     },
     reactWind() {
-      if (st.mode === "drag" || st.mode === "drop" || st.mode === "pet" || st.mode === "pair_nuzzle" || st.mode === "pair_nap" || st.mode === "pair_groom" || st.mode === "pair_tag" || st.mode === "follow" || st.mode === "pounce") return;
+      if (held() || pondBusy() || st.mode === "pet" || st.mode === "pair_nuzzle" || st.mode === "pair_nap" || st.mode === "pair_groom" || st.mode === "pair_tag" || st.mode === "follow" || st.mode === "pounce") return;
       if (Math.random() < 0.55) {
         const hopX = st.x + (Math.random() - 0.5) * 0.45;
         const hopZ = st.z + (Math.random() - 0.5) * 0.35;
@@ -508,7 +640,7 @@ export function makeCat(scene, white, surfaceHeight) {
       }
     },
     noticeLure(tx, tz) {
-      if (st.mode === "drag" || st.mode === "drop") return;
+      if (held() || pondBusy()) return;
       if (st.mode === "pet" && st.timer > 0.8) return;
       st.mode = "stalk";
       st.timer = 0.22 + (white ? 0 : 0.12);
@@ -520,6 +652,7 @@ export function makeCat(scene, white, surfaceHeight) {
       st.x = s.x; st.z = s.z; st.face = s.face; st.action = s.action; st.air = s.air; st.lean = s.lean || 0;
       st.mode = "roam"; st.timer = 0; st.blend = 1;
       st.vx = 0; st.vz = 0; st.vAir = 0; st.swing = 0; st.swingV = 0; st.pickupBoost = 0; st.landSquash = 0;
+      st.soaking = false; st.visitHold = 0; st.pond = null;
     },
     softBlend() {
       st.blend = 1;
@@ -552,6 +685,43 @@ export function makeCat(scene, white, surfaceHeight) {
     getMode() {
       return st.mode;
     },
+    isInPond: inWater,
+    isPondBusy: pondBusy,
+    visitPond: startVisit,
+    // 松手时悬在水潭上方：落进水里，扑通一声后自己划水、再爬上岸（半径由场景判断）
+    dropInWater() {
+      if (st.mode !== "drag") return false;
+      st.mode = "pond_fall";
+      st.vx *= 0.25;
+      st.vz *= 0.25;
+      st.vAir = 0;
+      st.swingV = 0;
+      st.soaking = false;
+      // 之后绕着落点内侧慢慢打转，整圈都留在水里
+      const r = Math.hypot(st.x, st.z) || 1;
+      const k = Math.min(1, 0.42 / r);
+      if (!st.pond) st.pond = { cx: 0, cz: 0, ang: 0, dir: 1, tick: 0 };
+      st.pond.cx = st.x * k;
+      st.pond.cz = st.z * k;
+      st.pond.ang = Math.atan2(st.z - st.pond.cz, st.x - st.pond.cx);
+      st.pond.dir = white ? 1 : -1;
+      st.pond.tick = 0;
+      return true;
+    },
+    // 同伴落水时跑到潭边围观（只在闲逛时才会过来）
+    peekPond(tx, tz) {
+      if (st.mode !== "roam") return false;
+      if (!startVisit("watch", tx, tz)) return false;
+      st.mode = "pond_peek";
+      return true;
+    },
+    // 被同伴甩了一身水：往后跳开
+    splashAway(fromX, fromZ) {
+      if (held() || pondBusy() || st.mode === "pet") return false;
+      const ang = Math.atan2(st.z - fromZ, st.x - fromX) + (Math.random() - 0.5) * 0.7;
+      startLeap(st.x + Math.cos(ang) * 0.62, st.z + Math.sin(ang) * 0.62, 0.42, 0.46);
+      return true;
+    },
     update(t, dt = 0.016, animT = t, env = null) {
       lastAnimT = animT;
       const stepDt = Math.min(0.08, Math.max(0.001, dt));
@@ -566,11 +736,11 @@ export function makeCat(scene, white, surfaceHeight) {
         const opacity = p.opacity ?? 1;
         const visible = p.visible !== false && opacity > 0.005;
         const shadowOp = p.shadowOpacity ?? opacity;
-        const list = tex[st.action] || tex.sit;
-        const rate = RATE[st.action] || 1;
-        st.phase += stepDt * rate;
-        const frame = Math.floor((st.phase + seed) * list.length) % list.length;
-        material2.map = list[Math.max(0, frame % list.length)];
+        const introAct = tex[st.action] ? st.action : "sit";
+        const introFrames = FRAMES[introAct];
+        st.phase += stepDt * (RATE[introAct] || 1);
+        const introFrame = Math.floor((st.phase + seed) * introFrames) % introFrames;
+        material2.map = frameOf(introAct, Math.max(0, introFrame));
         setFacingMap(st.face);
         material2.rotation = p.rot ?? (st.action === "cuddle" ? -st.face * 0.12 * st.lean : 0);
         material2.opacity = opacity;
@@ -620,7 +790,7 @@ export function makeCat(scene, white, surfaceHeight) {
         const [tx, tz] = st.dragTarget;
         const follow = 1 - Math.exp(-stepDt * 18);
         const prevX = st.x, prevZ = st.z;
-        const [nx, nz] = clampToDial(st.x + (tx - st.x) * follow, st.z + (tz - st.z) * follow);
+        const [nx, nz] = clampToDial(st.x + (tx - st.x) * follow, st.z + (tz - st.z) * follow, 0.2);
         st.x = nx;
         st.z = nz;
         const instVx = (st.x - prevX) / stepDt;
@@ -680,6 +850,98 @@ export function makeCat(scene, white, surfaceHeight) {
           }
           if (env && env.onDragLand) env.onDragLand(white, st.x, st.z);
         }
+      } else if (st.mode === "pond_fall") {
+        // 松手后从半空落进水潭，入水那一刻溅起水花
+        st.x += st.vx * stepDt;
+        st.z += st.vz * stepDt;
+        st.vAir -= 9.8 * stepDt;
+        st.air += st.vAir * stepDt;
+        st.swing *= Math.exp(-stepDt * 6);
+        st.action = "dangle";
+        rot = st.swing;
+        if (st.air <= 0) {
+          st.air = 0;
+          st.vx = 0;
+          st.vz = 0;
+          st.vAir = 0;
+          st.swing = 0;
+          st.mode = "pond_swim";
+          // 落进去的已经是温泉：改成泡汤，多待一会儿
+          const hot = env && env.pondHeat ? env.pondHeat(st.x, st.z) : 0;
+          st.soaking = hot > 0.5;
+          st.timer = st.soaking ? 8 + Math.random() * 3 : 2.4 + Math.random() * 1.6;
+          st.pond.tick = 0;
+          if (env && env.onPondSplash) env.onPondSplash(white, st.x, st.z, st.soaking);
+        }
+      } else if (st.mode === "pond_swim") {
+        st.timer -= stepDt;
+        const pd = st.pond;
+        pd.ang += pd.dir * stepDt * 0.55;
+        // 划着划着冬季前沿扫过来，水变热了：就地改泡温泉
+        const hot = env && env.pondHeat ? env.pondHeat(st.x, st.z) : 0;
+        if (!st.soaking && hot > 0.5) {
+          st.soaking = true;
+          st.timer = Math.max(st.timer, 7 + Math.random() * 3);
+          if (env && env.onPondSoak) env.onPondSoak(white, st.x, st.z);
+        }
+        const rad = 0.16 + 0.1 * Math.sin(animT * 0.8 + seed * 9);
+        const follow = Math.min(1, stepDt * (st.soaking ? 1.6 : 2.6));
+        st.face = -Math.sin(pd.ang) * pd.dir >= 0 ? 1 : -1;
+        st.x += (pd.cx + Math.cos(pd.ang) * rad - st.x) * follow;
+        st.z += (pd.cz + Math.sin(pd.ang) * rad - st.z) * follow;
+        st.action = st.soaking ? "soak" : "swim";
+        st.air = Math.sin(animT * (st.soaking ? 2.2 : 4.6) + seed * 5) * 0.012;
+        rot = Math.sin(animT * 2.3 + seed * 4) * 0.05;
+        pd.tick -= stepDt;
+        if (pd.tick <= 0) {
+          pd.tick = st.soaking ? 1.1 : 0.5;
+          if (env && env.onPondPaddle) env.onPondPaddle(white, st.x, st.z, st.soaking);
+        }
+        if (st.timer <= 0) {
+          // 爬上岸：有同伴在潭边围观就朝它那边上去，否则顺着离自己最近的潭沿
+          const ex = env && env.pondExit;
+          const ox = ex ? ex[0] : st.x;
+          const oz = ex ? ex[1] : st.z;
+          const rr = Math.hypot(ox, oz) || 1;
+          st.mode = "pond_climb";
+          st.leapFrom = [st.x, st.z];
+          st.leapTo = [(ox / rr) * 1.56, (oz / rr) * 1.56];
+          st.leapT = 0;
+          st.leapDur = st.soaking ? 0.95 : 0.78;
+          st.leapH = 0.36;
+          st.face = ox >= 0 ? 1 : -1;
+          st.air = 0;
+          if (env && env.onPondClimb) env.onPondClimb(white, st.soaking);
+        }
+      } else if (st.mode === "pond_climb") {
+        st.leapT += stepDt / st.leapDur;
+        const u = Math.min(1, st.leapT);
+        // 前三成：前爪搭上潭沿、身子渐渐拔高（划水的姿势朝上抬）；之后一跃蹿上岸
+        const v = Math.max(0, (u - 0.3) / 0.7);
+        const hoist = u < 0.3 ? smooth(u / 0.3) : 1;
+        const k = smooth(v);
+        st.x = st.leapFrom[0] + (st.leapTo[0] - st.leapFrom[0]) * k;
+        st.z = st.leapFrom[1] + (st.leapTo[1] - st.leapFrom[1]) * k;
+        st.air = (0.16 * hoist + st.leapH * 4 * v) * (1 - v);
+        st.action = u < 0.3 ? "swim" : "leap";
+        rot = u < 0.3 ? st.face * 0.45 * hoist : st.face * (0.45 - 0.9 * v);
+        if (u >= 1) {
+          st.air = 0;
+          st.mode = "pond_shake";
+          st.timer = 1.15;
+          if (env && env.onPondOut) env.onPondOut(white, st.x, st.z, st.soaking);
+          st.soaking = false;
+        }
+      } else if (st.mode === "pond_shake") {
+        // 上岸后原地甩干，水珠四溅
+        st.timer -= stepDt;
+        st.action = "shake";
+        st.air = 0;
+        const wob = Math.sin(animT * 36);
+        rot = wob * 0.07;
+        squashX = 1 + Math.abs(wob) * 0.05;
+        squashY = 1 - Math.abs(wob) * 0.045;
+        if (st.timer <= 0) st.mode = idleMode;
       } else if (st.mode === "pet") {
         st.timer -= stepDt;
         st.action = "cuddle";
@@ -806,7 +1068,7 @@ export function makeCat(scene, white, surfaceHeight) {
           } else if (dist > 0.26) {
             const spd = dist > 1.35 ? 2.95 : 1.85;
             const mv = Math.min(dist, spd * stepDt);
-            const [nx, nz] = clampToDial(st.x + dx / dist * mv, st.z + dz / dist * mv);
+            const [nx, nz] = clampToDial(st.x + dx / dist * mv, st.z + dz / dist * mv, 1.44, mv);
             st.x = nx; st.z = nz;
             st.face = dx >= 0 ? 1 : -1;
             st.action = dist > 1.2 ? "run" : "walk";
@@ -827,6 +1089,86 @@ export function makeCat(scene, white, surfaceHeight) {
             }
           }
         }
+      } else if (st.mode === "pond_visit" || st.mode === "pond_peek") {
+        const peek = st.mode === "pond_peek";
+        // 围观的那只：等水里的同伴上了岸就散
+        if (peek && !(env && env.otherInPond)) {
+          st.mode = idleMode;
+        } else {
+          const dx = st.visitGoal[0] - st.x;
+          const dz = st.visitGoal[1] - st.z;
+          const dist = Math.hypot(dx, dz);
+          if (st.visitHold > 0) {
+            // 已经站上潭沿：面朝水面，按此行的目的做动作
+            st.visitHold -= stepDt;
+            st.visitTick -= stepDt;
+            st.air = 0;
+            st.face = -st.x >= 0 ? 1 : -1;
+            if (st.visitKind === "drink") {
+              st.action = "drink";
+              if (st.visitTick <= 0) {
+                st.visitTick = 0.46;
+                if (env && env.onPondSip) env.onPondSip(white, st.x, st.z);
+              }
+            } else if (st.visitKind === "warm") {
+              st.action = "cuddle";
+              st.lean = 0.34;
+              rot = -st.face * 0.15;
+              squashY = 1 - 0.02 * (0.5 + 0.5 * Math.sin(animT * 1.4 + seed * 4));
+              if (st.visitTick <= 0) {
+                st.visitTick = 1.6;
+                if (env && env.onPondWarm) env.onPondWarm(white, st.x, st.z);
+              }
+            } else {
+              // 看鱼：脑袋跟着水里的鱼一点一点，偶尔伸出爪子拍一下水面
+              st.action = "crouch";
+              rot = 0.05 * Math.sin(animT * 2.4 + seed * 6) + 0.03 * Math.sin(animT * 7.3);
+              if (st.visitTick <= 0) {
+                st.visitTick = 1.5 + Math.random();
+                if (peek && env && env.onPondPaw) env.onPondPaw(white, st.x, st.z);
+              }
+            }
+            if (st.visitHold <= 0) {
+              st.lean = 0;
+              st.mode = idleMode;
+            }
+          } else {
+            st.timer -= stepDt;
+            if (dist < 0.05) {
+              st.visitHold = peek ? 30 : 2.6 + Math.random() * 1.4;
+              st.visitTick = 0.6 + Math.random() * 0.8;
+              st.action = "sit";
+              if (!peek && env && env.onPondVisit) env.onPondVisit(white, st.visitKind, st.x, st.z);
+            } else if (st.timer <= 0) {
+              // 绕了太久还没到就不去了
+              st.mode = idleMode;
+            } else {
+              // 绕着潭沿走过去，不抄近路踩进水里：先沿外圈挪到目标所在的角度，再径直走上潭沿
+              let mx = dx;
+              let mz = dz;
+              const here = Math.hypot(st.x, st.z);
+              if (here < 2.2) {
+                let da = Math.atan2(st.visitGoal[1], st.visitGoal[0]) - Math.atan2(st.z, st.x);
+                da = Math.atan2(Math.sin(da), Math.cos(da));
+                if (Math.abs(da) > 0.08) {
+                  const wa = Math.atan2(st.z, st.x) + Math.sign(da) * 0.45;
+                  const wr = Math.max(1.5, here);
+                  mx = Math.cos(wa) * wr - st.x;
+                  mz = Math.sin(wa) * wr - st.z;
+                }
+              }
+              const md = Math.hypot(mx, mz) || 1;
+              // 离得远就小跑过来，近了放慢脚步走上潭沿
+              const spd = here > 2.2 ? 1.9 : 1.25;
+              const mv = Math.min(md, spd * stepDt);
+              st.x += (mx / md) * mv;
+              st.z += (mz / md) * mv;
+              st.face = mx >= 0 ? 1 : -1;
+              st.action = spd > 1.5 ? "run" : "walk";
+              st.air = 0;
+            }
+          }
+        }
       } else if (st.mode === "summon") {
         st.timer -= stepDt;
         const dx = st.summonGoal[0] - st.x;
@@ -840,7 +1182,7 @@ export function makeCat(scene, white, surfaceHeight) {
         } else {
           const spd = dist > 1.2 ? 2.8 : 1.7;
           const mv = Math.min(dist, spd * stepDt);
-          const [nx, nz] = clampToDial(st.x + (dx / dist) * mv, st.z + (dz / dist) * mv);
+          const [nx, nz] = clampToDial(st.x + (dx / dist) * mv, st.z + (dz / dist) * mv, 1.44, mv);
           st.x = nx;
           st.z = nz;
           st.face = dx >= 0 ? 1 : -1;
@@ -926,7 +1268,14 @@ export function makeCat(scene, white, surfaceHeight) {
           st.action = st.roamPhase;
           st.air = 0;
           if (st.roamTimer <= 0) {
-            if (hoverPt && hoverDist < 3.4 && hoverDist > 0.9 && Math.random() < 0.45) {
+            // 偶尔自己溜达到水潭边：喝口水、看看鱼，冬天在温泉沿上暖暖爪子
+            const spot =
+              animT - st.lastPondVisitAt > 26 && Math.random() < 0.16 && env && env.pickPondVisit
+                ? env.pickPondVisit(white)
+                : null;
+            if (spot && startVisit(spot.kind, spot.x, spot.z)) {
+              st.roamPhase = "sit";
+            } else if (hoverPt && hoverDist < 3.4 && hoverDist > 0.9 && Math.random() < 0.45) {
               // 偶尔好奇走近指针所在处
               st.roamGoal = clampToDial(hoverPt.x + (white ? -0.35 : 0.35), hoverPt.z + (white ? 0.2 : -0.2));
               st.roamPhase = "walk";
@@ -950,7 +1299,7 @@ export function makeCat(scene, white, surfaceHeight) {
           } else {
             const spd = st.roamPhase === "run" ? 2.25 : 1.08;
             const mv = Math.min(dist, spd * stepDt);
-            const [nx, nz] = clampToDial(st.x + dx / dist * mv, st.z + dz / dist * mv);
+            const [nx, nz] = clampToDial(st.x + dx / dist * mv, st.z + dz / dist * mv, 1.44, mv);
             st.x = nx; st.z = nz;
             st.face = dx >= 0 ? 1 : -1;
             st.action = st.roamPhase;
@@ -996,13 +1345,14 @@ export function makeCat(scene, white, surfaceHeight) {
         squashY *= 1 - bump * 0.12;
       }
 
-      const list = tex[st.action] || tex.sit;
-      const rate = RATE[st.action] || 1;
+      const act = tex[st.action] ? st.action : "sit";
+      const rate = RATE[act] || 1;
+      const frames = FRAMES[act];
       st.phase += stepDt * rate;
       const frame = st.mode === "script" && st.blend <= 0.01
-        ? Math.floor(((t - script.t0) * rate + seed) * list.length) % list.length
-        : Math.floor((st.phase + seed) * list.length) % list.length;
-      material2.map = list[Math.max(0, frame % list.length)];
+        ? Math.floor(((t - script.t0) * rate + seed) * frames) % frames
+        : Math.floor((st.phase + seed) * frames) % frames;
+      material2.map = frameOf(act, Math.max(0, frame));
       setFacingMap(st.face);
       material2.rotation = rot;
       cat.scale.set(W * squashX, H * squashY, 1);
