@@ -44,6 +44,7 @@ export function bindPointerController({
   let lastTapAt = 0;
   let lastTapPos = null;
   let lastTapType = null;
+  let doubleTapResetCam = false; // 这次双击已用来复位镜头，随后的 dblclick 不再切换全屏
   let hoverFrame = 0;
   let hoverPending = false;
   let lastCursorLabel = null;
@@ -140,6 +141,7 @@ export function bindPointerController({
     if (!started) return;
     onWakeDock();
     if (!paused) onUnlockAudio();
+    doubleTapResetCam = false;
 
     canvas.setPointerCapture?.(e.pointerId);
     const [px, py] = toStagePoint(e.clientX, e.clientY);
@@ -424,6 +426,7 @@ export function bindPointerController({
       onAdvanceSeason?.();
     } else if (hit.type === "sky") {
       if (isDoubleTap && sceneInst.isCameraMoved()) {
+        doubleTapResetCam = true;
         sceneInst.resetCamera();
         onCameraMoved();
         onToast("镜头已复位", 1400);
@@ -461,6 +464,11 @@ export function bindPointerController({
 
   canvas.addEventListener("dblclick", (e) => {
     if (!getState().started) return;
+    // 第二下已经把偏移的镜头复位：这次双击只算复位，不再切换全屏
+    if (doubleTapResetCam) {
+      doubleTapResetCam = false;
+      return;
+    }
     const [W, H] = getViewportSize();
     const [nx, ny] = clientToNdc(e.clientX, e.clientY);
     const hit = sceneInst.hitTest(nx, ny, W, H);
