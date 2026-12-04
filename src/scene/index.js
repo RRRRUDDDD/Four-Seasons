@@ -401,6 +401,9 @@ function create(stage, opts) {
   const _endLook = new THREE.Vector3();
   const _startPos = new THREE.Vector3();
   const _startLook = new THREE.Vector3();
+  const _camDir = new THREE.Vector3();
+  // 镜头右方向（世界 xz）与俯角正弦：猫只能朝屏幕左 / 右，朝向得按镜头看到的算
+  const _camAxes = [1, 0, 0.44];
   const lastCatIntroPoses = [null, null];
 
   function applyWorldReveal(skyRev, dialRev, handRev, willowRev, worldVis, endingVis = true) {
@@ -1932,6 +1935,11 @@ function create(stage, opts) {
         lastCamLook.lerpVectors(_startLook, _endLook, introFrame.camBlend);
         camera.lookAt(lastCamLook);
       }
+      camera.getWorldDirection(_camDir);
+      const camHoriz = Math.hypot(_camDir.x, _camDir.z) || 1;
+      _camAxes[0] = -_camDir.z / camHoriz;
+      _camAxes[1] = _camDir.x / camHoriz;
+      _camAxes[2] = -_camDir.y;
 
       skyAspect.value = camera.aspect;
       stage.renderer.getDrawingBufferSize(tree.viewport.value);
@@ -1945,6 +1953,7 @@ function create(stage, opts) {
       envBase.thaw = uniforms.uThaw.value;
       envBase.lure = activeLure;
       envBase.wand = wandState.active ? wandState : null;
+      envBase.cam = _camAxes;
       if (hover.active && !wandState.active) {
         _hoverEnv.x = hover.x;
         _hoverEnv.z = hover.z;

@@ -6,6 +6,8 @@ var CH = 128;
 var GROUND = 112;
 var FRAMES = { walk: 8, run: 6, sit: 6, crouch: 6, leap: 1, cuddle: 6, dangle: 6, groom: 6, swim: 6, soak: 6, shake: 4, drink: 4 };
 var RATE = { walk: 1.7, run: 3.1, sit: 0.45, crouch: 1.3, leap: 1, cuddle: 0.35, dangle: 1.9, groom: 0.55, swim: 2.6, soak: 0.7, shake: 3.4, drink: 3 };
+// 屏幕上的行进方向偏离水平超过 from（弧度）时，身体开始朝行进方向倾，到 full 倾到上限 max
+var TILT = { from: 0.5, full: 1.25, max: 0.5 };
 // 水潭动作的贴图不赶启动：开场那段时间里分帧慢慢烘，真要用到而还没烘时再同步补上
 var POND_ACTIONS = { swim: 1, soak: 1, shake: 1, drink: 1 };
 var bakeQueue = [];
@@ -369,12 +371,25 @@ function paintCat(ctx, P, white) {
   ctx.ellipse(hx + hr * 0.98, hy + hr * 0.26, 2.2, 1.6, 0, 0, Math.PI * 2);
   ctx.fill();
 }
-function frameTex(action, ph, white) {
+// 每一列最下面的不透明像素在第几行：精灵绕底边中点旋转时，据此算出要抬多高爪子才不会沉到地面以下
+function lowestRows(o) {
+  const d = o.getImageData(0, 0, CW, CH).data;
+  const rows = new Int16Array(CW).fill(-1);
+  for (let x = 0; x < CW; x++)
+    for (let y = CH - 1; y >= 0; y--)
+      if (d[(y * CW + x) * 4 + 3] > 26) {
+        rows[x] = y;
+        break;
+      }
+  return rows;
+}
+function frameTex(action, ph, white, sink) {
   const off = document.createElement("canvas");
   off.width = CW;
   off.height = CH;
   const o = off.getContext("2d");
   paintCat(o, pose(action, ph), white);
+  if (sink) sink[action][Math.round((ph / (Math.PI * 2)) * FRAMES[action]) % FRAMES[action]] = lowestRows(o);
   return canvasTex(CW, CH, (ctx) => {
     const rim = white ? "rgba(196,150,96,.95)" : "rgba(150,195,255,1)";
     const halo = white ? "rgba(255,196,120,.85)" : "rgba(90,140,255,.75)";
@@ -425,16 +440,17 @@ function stepOnDial(x, z, tx, tz, maxStep) {
   return [nx, nz];
 }
 export function makeCat(scene, white, surfaceHeight) {
-  const tex = {};
+  const tex = {}, low = {};
   for (const [action, n] of Object.entries(FRAMES)) {
+    low[action] = new Array(n);
     if (!POND_ACTIONS[action]) {
-      tex[action] = Array.from({ length: n }, (_, i) => frameTex(action, i / n * Math.PI * 2, white));
+      tex[action] = Array.from({ length: n }, (_, i) => frameTex(action, i / n * Math.PI * 2, white, low));
       continue;
     }
     tex[action] = new Array(n);
     for (let i = 0; i < n; i++) {
       bakeQueue.push(() => {
-        tex[action][i] ??= frameTex(action, i / n * Math.PI * 2, white);
+        tex[action][i] ??= frameTex(action, i / n * Math.PI * 2, white, low);
       });
     }
   }
@@ -445,7 +461,7 @@ export function makeCat(scene, white, surfaceHeight) {
     if (map) return map;
     // 还没轮到闲时烘焙就要用：现在同步补齐这一组
     const n = FRAMES[action];
-    for (let i = 0; i < n; i++) list[i] ??= frameTex(action, i / n * Math.PI * 2, white);
+    for (let i = 0; i < n; i++) list[i] ??= frameTex(action, i / n * Math.PI * 2, white, low);
     return list[idx % n];
   }
   const material2 = new THREE.SpriteMaterial({ map: tex.sit[0], alphaTest: 0.1, transparent: true, depthWrite: false });
@@ -476,11 +492,29 @@ export function makeCat(scene, white, surfaceHeight) {
     dragTarget: [init.x, init.z],
     groomRole: "rest", tagC: [0, 0], tagR: 1, tagAng: 0, tagDir: 1, tagSpd: 2.4,
     vx: 0, vz: 0, vAir: 0, swing: 0, swingV: 0, pickupBoost: 0, landSquash: 0,
-    pond: null, soaking: false, visitKind: "", visitGoal: [init.x, init.z], visitHold: 0, visitTick: 0, lastPondVisitAt: -60
+    pond: null, soaking: false, visitKind: "", visitGoal: [init.x, init.z], visitHold: 0, visitTick: 0, lastPondVisitAt: -60,
+    tilt: 0
   };
   let lastAnimT = 0;
   let introPose = null;
   const _pos = [0, 0, 0];
+  // 镜头可以环绕，猫的“朝左 / 朝右”得按屏幕上的左右算：记下镜头右方向在世界 xz 平面上的向量和俯角正弦
+  let camRx = 1, camRz = 0, camTilt = 0.44;
+  const screenX = (dx, dz) => dx * camRx + dz * camRz;
+  const faceX = (dx, dz = 0) => (screenX(dx, dz) >= 0 ? 1 : -1);
+  // 精灵绕底边中点转过 rot 后，最低的不透明像素比不转时又低了多少（世界单位）
+  function sunkBy(rows, rot, face, sx, sy) {
+    const s = Math.sin(rot), c = Math.cos(rot);
+    let now = Infinity, flat = Infinity;
+    for (let x = 0; x < CW; x += 2) {
+      if (rows[x] < 0) continue;
+      const py = (GROUND - rows[x] - 1) * sy;
+      const y = face * (x + 0.5 - CW / 2) * sx * s + py * c;
+      if (y < now) now = y;
+      if (py < flat) flat = py;
+    }
+    return now < flat ? (flat - now) * (W / CW) : 0;
+  }
   const held = () => st.mode === "drag" || st.mode === "drop";
   // 真的泡在水里：落水、划水、爬上岸，这几步谁都不能打断
   const inWater = () => st.mode === "pond_fall" || st.mode === "pond_swim" || st.mode === "pond_climb";
@@ -493,7 +527,7 @@ export function makeCat(scene, white, surfaceHeight) {
     st.leapT = 0;
     st.leapDur = dur;
     st.leapH = h;
-    st.face = cx >= st.x ? 1 : -1;
+    st.face = faceX(cx - st.x, cz - st.z);
     st.blend = 1;
   }
   // 水潭边的自发行为：走到潭沿上喝水 / 看鱼 / 取暖（可以被呼唤、逗猫打断）
@@ -506,7 +540,7 @@ export function makeCat(scene, white, surfaceHeight) {
     st.mode = "pond_visit";
     // 时限按路程给，还要留出绕开潭沿水面多走的余量
     st.timer = 3.5 + Math.hypot(tx - st.x, tz - st.z) / 1.2;
-    st.face = tx >= st.x ? 1 : -1;
+    st.face = faceX(tx - st.x, tz - st.z);
     st.blend = 1;
     st.lastPondVisitAt = lastAnimT;
     return true;
@@ -538,7 +572,7 @@ export function makeCat(scene, white, surfaceHeight) {
       if (held() || pondBusy()) return;
       st.mode = "pair_nuzzle";
       st.timer = dur;
-      st.face = otherX >= st.x ? 1 : -1;
+      st.face = faceX(otherX - st.x);
       st.action = "cuddle";
       st.blend = 1;
       st.lastPairAt = lastAnimT;
@@ -547,7 +581,7 @@ export function makeCat(scene, white, surfaceHeight) {
       if (held() || pondBusy()) return;
       st.mode = "pair_nap";
       st.timer = dur;
-      st.face = otherX >= st.x ? 1 : -1;
+      st.face = faceX(otherX - st.x);
       st.action = "cuddle";
       st.blend = 1;
       st.lastPairAt = lastAnimT;
@@ -557,7 +591,7 @@ export function makeCat(scene, white, surfaceHeight) {
       st.mode = "pair_groom";
       st.timer = dur;
       st.groomRole = role;
-      st.face = otherX >= st.x ? 1 : -1;
+      st.face = faceX(otherX - st.x);
       st.action = role === "lick" ? "groom" : "sit";
       st.blend = 1;
       st.lastPairAt = lastAnimT;
@@ -587,7 +621,7 @@ export function makeCat(scene, white, surfaceHeight) {
       st.summonGoal = [cx, cz];
       st.mode = "summon";
       st.timer = 4.2;
-      st.face = cx >= st.x ? 1 : -1;
+      st.face = faceX(cx - st.x, cz - st.z);
       st.blend = 1;
     },
     startDrag(tx, tz) {
@@ -644,15 +678,15 @@ export function makeCat(scene, white, surfaceHeight) {
       if (st.mode === "pet" && st.timer > 0.8) return;
       st.mode = "stalk";
       st.timer = 0.22 + (white ? 0 : 0.12);
-      st.face = tx >= st.x ? 1 : -1;
+      st.face = faceX(tx - st.x, tz - st.z);
       st.blend = 1;
     },
     resetScript(t) {
       const s = catState(white, t);
-      st.x = s.x; st.z = s.z; st.face = s.face; st.action = s.action; st.air = s.air; st.lean = s.lean || 0;
+      st.x = s.x; st.z = s.z; st.face = faceX(s.face); st.action = s.action; st.air = s.air; st.lean = s.lean || 0;
       st.mode = "roam"; st.timer = 0; st.blend = 1;
       st.vx = 0; st.vz = 0; st.vAir = 0; st.swing = 0; st.swingV = 0; st.pickupBoost = 0; st.landSquash = 0;
-      st.soaking = false; st.visitHold = 0; st.pond = null;
+      st.soaking = false; st.visitHold = 0; st.pond = null; st.tilt = 0;
     },
     softBlend() {
       st.blend = 1;
@@ -671,6 +705,7 @@ export function makeCat(scene, white, surfaceHeight) {
       st.roamTimer = 1.6 + (white ? 0 : 0.9);
       st.air = 0;
       st.lean = 0;
+      st.tilt = 0;
       st.vx = 0; st.vz = 0; st.vAir = 0; st.swing = 0; st.swingV = 0; st.pickupBoost = 0; st.landSquash = 0;
     },
     getWorldPos() {
@@ -771,6 +806,13 @@ export function makeCat(scene, white, surfaceHeight) {
       const finaleNear = !locked && t >= HEART.t0 - 0.6 && !target;
       let rot = 0;
       let squashX = 1, squashY = 1;
+      const cam = env && env.cam;
+      if (cam) {
+        camRx = cam[0];
+        camRz = cam[1];
+        camTilt = cam[2];
+      }
+      const wasX = st.x, wasZ = st.z, wasFace = st.face;
 
       if (finaleNear && (st.mode === "roam" || st.mode === "celebrate")) {
         st.mode = "script";
@@ -798,8 +840,8 @@ export function makeCat(scene, white, surfaceHeight) {
         const velLerp = Math.min(1, stepDt * 14);
         st.vx += (instVx - st.vx) * velLerp;
         st.vz += (instVz - st.vz) * velLerp;
-        if (Math.abs(st.vx) > 0.35) st.face = st.vx >= 0 ? 1 : -1;
-        else if (Math.abs(tx - st.x) > 0.18) st.face = tx >= st.x ? 1 : -1;
+        if (Math.hypot(st.vx, st.vz) > 0.35) st.face = faceX(st.vx, st.vz);
+        else if (Math.hypot(tx - st.x, tz - st.z) > 0.18) st.face = faceX(tx - st.x, tz - st.z);
         const targetAir = 0.78 + Math.sin(animT * 5.2 + seed * 6) * 0.045;
         st.air += (targetAir - st.air) * Math.min(1, stepDt * 14);
         const targetSwing = Math.max(-0.42, Math.min(0.42, -st.vx * 0.085));
@@ -886,7 +928,7 @@ export function makeCat(scene, white, surfaceHeight) {
         }
         const rad = 0.16 + 0.1 * Math.sin(animT * 0.8 + seed * 9);
         const follow = Math.min(1, stepDt * (st.soaking ? 1.6 : 2.6));
-        st.face = -Math.sin(pd.ang) * pd.dir >= 0 ? 1 : -1;
+        st.face = faceX(-Math.sin(pd.ang) * pd.dir, Math.cos(pd.ang) * pd.dir);
         st.x += (pd.cx + Math.cos(pd.ang) * rad - st.x) * follow;
         st.z += (pd.cz + Math.sin(pd.ang) * rad - st.z) * follow;
         st.action = st.soaking ? "soak" : "swim";
@@ -909,7 +951,7 @@ export function makeCat(scene, white, surfaceHeight) {
           st.leapT = 0;
           st.leapDur = st.soaking ? 0.95 : 0.78;
           st.leapH = 0.36;
-          st.face = ox >= 0 ? 1 : -1;
+          st.face = faceX(ox, oz);
           st.air = 0;
           if (env && env.onPondClimb) env.onPondClimb(white, st.soaking);
         }
@@ -991,7 +1033,7 @@ export function makeCat(scene, white, surfaceHeight) {
         st.x = nx;
         st.z = nz;
         const tangentX = -Math.sin(st.tagAng) * st.tagDir;
-        st.face = tangentX >= 0 ? 1 : -1;
+        st.face = faceX(tangentX, Math.cos(st.tagAng) * st.tagDir);
         const hop = (st.timer % 1.7);
         const inHop = hop < 0.45;
         st.air = inHop ? 0.26 * Math.sin((hop / 0.45) * Math.PI) : 0;
@@ -1015,11 +1057,11 @@ export function makeCat(scene, white, surfaceHeight) {
             const [nx, nz] = stepOnDial(st.x, st.z, other[0], other[1], mv);
             st.x = nx;
             st.z = nz;
-            st.face = dx >= 0 ? 1 : -1;
+            st.face = faceX(dx, dz);
             st.action = dist > 1.7 ? "run" : "walk";
             st.air = 0;
           } else {
-            st.face = dx >= 0 ? 1 : -1;
+            st.face = faceX(dx, dz);
             st.action = "sit";
             st.air = 0;
           }
@@ -1058,7 +1100,7 @@ export function makeCat(scene, white, surfaceHeight) {
           st.timer -= stepDt;
           st.action = "crouch";
           st.air = 0;
-          st.face = dx >= 0 ? 1 : -1;
+          st.face = faceX(dx, dz);
           if (st.timer <= 0) st.mode = "chase";
         } else {
           st.mode = "chase";
@@ -1070,7 +1112,7 @@ export function makeCat(scene, white, surfaceHeight) {
             const mv = Math.min(dist, spd * stepDt);
             const [nx, nz] = clampToDial(st.x + dx / dist * mv, st.z + dz / dist * mv, 1.44, mv);
             st.x = nx; st.z = nz;
-            st.face = dx >= 0 ? 1 : -1;
+            st.face = faceX(dx, dz);
             st.action = dist > 1.2 ? "run" : "walk";
             st.air = 0;
           } else {
@@ -1103,7 +1145,7 @@ export function makeCat(scene, white, surfaceHeight) {
             st.visitHold -= stepDt;
             st.visitTick -= stepDt;
             st.air = 0;
-            st.face = -st.x >= 0 ? 1 : -1;
+            st.face = faceX(-st.x, -st.z);
             if (st.visitKind === "drink") {
               st.action = "drink";
               if (st.visitTick <= 0) {
@@ -1163,7 +1205,7 @@ export function makeCat(scene, white, surfaceHeight) {
               const mv = Math.min(md, spd * stepDt);
               st.x += (mx / md) * mv;
               st.z += (mz / md) * mv;
-              st.face = mx >= 0 ? 1 : -1;
+              st.face = faceX(mx, mz);
               st.action = spd > 1.5 ? "run" : "walk";
               st.air = 0;
             }
@@ -1185,7 +1227,7 @@ export function makeCat(scene, white, surfaceHeight) {
           const [nx, nz] = clampToDial(st.x + (dx / dist) * mv, st.z + (dz / dist) * mv, 1.44, mv);
           st.x = nx;
           st.z = nz;
-          st.face = dx >= 0 ? 1 : -1;
+          st.face = faceX(dx, dz);
           st.action = dist > 1.1 ? "run" : "walk";
           st.air = 0;
         }
@@ -1207,7 +1249,7 @@ export function makeCat(scene, white, surfaceHeight) {
           const [nx, nz] = stepOnDial(st.x, st.z, gx, gz, spd * stepDt);
           st.x = nx;
           st.z = nz;
-          st.face = dx >= 0 ? 1 : -1;
+          st.face = faceX(dx, dz);
           st.action = dist > 1.25 ? "run" : "walk";
           st.air = 0;
           st.lean = Math.max(0, st.lean - stepDt * 4);
@@ -1215,7 +1257,7 @@ export function makeCat(scene, white, surfaceHeight) {
           const settle = Math.min(1, stepDt * 8);
           st.x += dx * settle;
           st.z += dz * settle;
-          st.face = -side;
+          st.face = faceX(-side);
           st.air = 0;
           const other = env && env.otherPos;
           const otherNear = !other || Math.hypot(other[0] - st.x, other[1] - st.z) < 0.85;
@@ -1242,7 +1284,7 @@ export function makeCat(scene, white, surfaceHeight) {
         const hoverPt = env && env.hover;
         const hoverDist = hoverPt ? Math.hypot(hoverPt.x - st.x, hoverPt.z - st.z) : 99;
         if (hoverPt && hoverDist < 2.15 && (st.roamPhase === "sit" || st.roamPhase === "crouch")) {
-          st.face = hoverPt.x >= st.x ? 1 : -1;
+          st.face = faceX(hoverPt.x - st.x, hoverPt.z - st.z);
           if (hoverDist < 1.25 && animT - st.lastCuriousAt > 7.5) {
             st.lastCuriousAt = animT;
             st.roamPhase = "crouch";
@@ -1301,7 +1343,7 @@ export function makeCat(scene, white, surfaceHeight) {
             const mv = Math.min(dist, spd * stepDt);
             const [nx, nz] = clampToDial(st.x + dx / dist * mv, st.z + dz / dist * mv, 1.44, mv);
             st.x = nx; st.z = nz;
-            st.face = dx >= 0 ? 1 : -1;
+            st.face = faceX(dx, dz);
             st.action = st.roamPhase;
             st.air = 0;
           }
@@ -1317,12 +1359,12 @@ export function makeCat(scene, white, surfaceHeight) {
           st.z = nz;
           if (dist <= 0.12) st.blend = Math.max(0, st.blend - stepDt * 3);
           if (dist > 0.25) {
-            st.face = dx >= 0 ? 1 : -1;
+            st.face = faceX(dx, dz);
             st.action = dist > 1.2 ? "run" : "walk";
             st.air = 0;
             st.lean = Math.max(0, st.lean - stepDt * 4);
           } else {
-            st.face = script.face;
+            st.face = faceX(script.face);
             st.action = script.action;
             st.air = script.air;
             st.lean += ((script.lean || 0) - st.lean) * Math.min(1, stepDt * 5);
@@ -1330,13 +1372,40 @@ export function makeCat(scene, white, surfaceHeight) {
         } else {
           st.x = script.x;
           st.z = script.z;
-          st.face = script.face;
+          st.face = faceX(script.face);
           st.action = script.action;
           st.air = script.air;
           st.lean = script.lean || 0;
         }
         rot = st.action === "leap" ? st.face * (0.38 - 0.76 * script.u) : st.action === "cuddle" ? -st.face * 0.13 * (st.lean || 0) : 0;
       }
+
+      // 朝向跟实际位移走，而不是目标方位：贴着潭沿 / 边界滑行、被裁掉一步时，目标可能在反方向。左右一律按镜头看到的算
+      const moveX = st.x - wasX, moveZ = st.z - wasZ;
+      const moveLen = Math.hypot(moveX, moveZ);
+      const scrX = screenX(moveX, moveZ);
+      // 屏幕上的竖直分量：俯视角下，纵深方向的位移在屏幕上要短一截
+      const scrY = (moveX * camRz - moveZ * camRx) * camTilt; // 远离镜头为正，即屏幕上向上
+      if (st.action === "walk" || st.action === "run" || st.action === "leap") {
+        // 左右分量不够明确（屏幕上几乎正对 / 背对镜头）时保持上一帧的朝向，免得符号在噪声里逐帧翻面
+        if (st.mode !== "drag" && moveLen > 1e-6) {
+          st.face = Math.abs(scrX) > Math.hypot(scrX, scrY) * 0.25 ? (scrX >= 0 ? 1 : -1) : wasFace;
+        }
+      } else if (env && moveLen < 1e-6) {
+        // 原地贴贴时脸朝同伴（接口只传了 x，这里用同伴的完整位置）
+        const other = env.otherPos;
+        if (other && (st.mode === "pair_nuzzle" || st.mode === "pair_nap" || st.mode === "pair_groom")) {
+          st.face = faceX(other[0] - st.x, other[1] - st.z);
+        }
+      }
+      // 朝屏幕纵深方向走时，侧面的猫看着像横着挪：让身体朝行进方向倾一点
+      let tilt = 0;
+      if ((st.action === "walk" || st.action === "run") && moveLen > stepDt * 0.25) {
+        const ang = Math.abs(Math.atan2(scrY, Math.abs(scrX)));
+        tilt = Math.sign(scrY) * TILT.max * smooth((ang - TILT.from) / (TILT.full - TILT.from));
+      }
+      st.tilt += (tilt - st.tilt) * Math.min(1, stepDt * 9);
+      rot += st.face * st.tilt;
 
       if (st.landSquash > 0.001) {
         st.landSquash = Math.max(0, st.landSquash - stepDt * 4.5);
@@ -1352,12 +1421,16 @@ export function makeCat(scene, white, surfaceHeight) {
       const frame = st.mode === "script" && st.blend <= 0.01
         ? Math.floor(((t - script.t0) * rate + seed) * frames) % frames
         : Math.floor((st.phase + seed) * frames) % frames;
-      material2.map = frameOf(act, Math.max(0, frame));
+      const idx = Math.max(0, frame);
+      material2.map = frameOf(act, idx);
       setFacingMap(st.face);
       material2.rotation = rot;
       cat.scale.set(W * squashX, H * squashY, 1);
+      // 起跳、落地、依偎时精灵绕底边中点转，一侧爪子会沉到地面以下被裁掉：抬高刚好补回这一截。
+      // 在水里时不补：水面以下本来就该被挡住
+      const sink = rot && !inWater() ? sunkBy(low[act][idx % frames], rot, st.face, squashX, squashY) : 0;
       const ground = surfaceHeight(st.x, st.z, t);
-      cat.position.set(st.x, ground + 0.03 + st.air, st.z);
+      cat.position.set(st.x, ground + 0.03 + st.air + Math.max(0, sink - st.air), st.z);
       const k = 1 - Math.min(1, st.air / 0.95) * 0.58;
       shadow.scale.set(k, k, 1);
       shadowMat.opacity = k;
