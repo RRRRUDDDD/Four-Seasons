@@ -398,6 +398,7 @@ export function startApp(subject = seasonsSubject) {
 
   function restart() {
     if (!started) return;
+    resetPerfSampler();
     scrub = null;
     autoWrap = null;
     dialWrap = null;
@@ -427,8 +428,18 @@ export function startApp(subject = seasonsSubject) {
     }
   }
 
+  function resetPerfSampler() {
+    acc = 0;
+    frames = 0;
+    lastNow = performance.now();
+  }
+
   function adaptResolution(now) {
-    acc += now - lastNow;
+    if (document.hidden) {
+      lastNow = now;
+      return;
+    }
+    acc += Math.min(Math.max(0, now - lastNow), 100);
     lastNow = now;
     frames++;
     if (frames < 90) return;
@@ -484,6 +495,7 @@ export function startApp(subject = seasonsSubject) {
     if (phase === "playing") return;
     phase = "playing";
     started = true;
+    resetPerfSampler();
     scrub = null;
     timelineT = SEASON_TARGETS.spring;
     lastAnnouncedSeason = "spring";
@@ -912,8 +924,11 @@ export function startApp(subject = seasonsSubject) {
       if (started) dock.wake();
     });
     document.addEventListener("visibilitychange", () => {
-      if (!document.hidden && started && !paused && music.hasMusic() && !music.isRunning()) {
-        music.unlock();
+      if (!document.hidden) {
+        resetPerfSampler();
+        if (started && !paused && music.hasMusic() && !music.isRunning()) {
+          music.unlock();
+        }
       }
     });
 
