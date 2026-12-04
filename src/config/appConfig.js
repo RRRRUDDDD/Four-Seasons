@@ -1,4 +1,7 @@
 import { isMobileDevice } from "../ui/landscapeStage.js";
+import { SEASON_TARGETS } from "../scene/constants.js";
+
+export { SEASON_TARGETS };
 
 export const DEFAULT_CONFIG = {
   palette: "seasons",
@@ -7,13 +10,6 @@ export const DEFAULT_CONFIG = {
 };
 
 export const SEASON_ORDER = ["spring", "summer", "autumn", "winter"];
-
-export const SEASON_TARGETS = {
-  spring: 2.85,
-  summer: 8.2,
-  autumn: 14.2,
-  winter: 28.1
-};
 
 export const SEASON_LABELS = {
   spring: "🌸 春 · 嫩芽初绽，蝴蝶纷飞",

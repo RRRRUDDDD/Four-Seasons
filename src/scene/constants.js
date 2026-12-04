@@ -9,6 +9,14 @@ export const HEIGHT = 0;
 
 export const SWEEPS = [-3.13, 3.12, 9.35, 15.63, 22.03];
 
+// 各季的停驻时刻：季节扫盘必须在此之前铺满整盘，否则停驻时会残留上一季
+export const SEASON_TARGETS = {
+  spring: 2.85,
+  summer: 8.2,
+  autumn: 14.2,
+  winter: 28.1
+};
+
 export const TL = {
   spring: SWEEPS[0],
   summer: SWEEPS[1],
@@ -73,20 +81,26 @@ export function computeForwardTurns(fromPhase, toPhase, minTurns = 0.85) {
 
 export const SEASON_GLSL = /* glsl */ `
   uniform float uTime, uAngle, uThaw, uThawStart;
-  float sweepMask(float arrival, float tStart, float tEnd, float phase, float pre, float post, float jitter, float jScale) {
+  float sweepMask(float arrival, float tStart, float tEnd, float phase, float pre, float post, float jitter, float jScale, float doneAt) {
     float p = clamp(phase, 0., 1.);
-    float front = smoothstep(-pre, post, uTime - (arrival + jitter * jScale));
+    float span = max(0.001, tEnd - tStart);
+    // 把前沿压缩到停驻点前扫完，避免停驻/入下一季时仍残留上一季扇形
+    float finish = clamp(doneAt, tStart + pre + post, tEnd);
+    float compress = clamp((finish - post - jScale - tStart) / span, 0.08, 1.0);
+    float a = tStart + (arrival - tStart) * compress;
+    float front = smoothstep(-pre, post, uTime - (a + jitter * jScale));
     float wave = 0.5 + 0.5 * clamp(jitter, -1., 1.);
     float edgeStart = 0.008 + wave * 0.036;
     float edgeEnd = edgeStart + 0.082 + (1.0 - wave) * 0.028;
     float startEdge = smoothstep(edgeStart, edgeEnd, p);
-    float closing = smoothstep(tEnd - 0.95, tEnd - 0.06, uTime);
+    float closingSpan = max(0.2, (finish - tStart) * 0.15);
+    float closing = smoothstep(finish - closingSpan, finish - 0.06, uTime);
     return front * mix(startEdge, 1., closing);
   }
   vec4 seasons(vec4 arrival, float phase, float jitter) {
-    float g = sweepMask(arrival.y, ${SWEEPS[1].toFixed(2)}, ${SWEEPS[2].toFixed(2)}, phase, .08, .26, jitter, .12);
-    float b = sweepMask(arrival.z, ${SWEEPS[2].toFixed(2)}, ${SWEEPS[3].toFixed(2)}, phase, .10, .40, jitter, .18);
-    float w = sweepMask(arrival.w, ${SWEEPS[3].toFixed(2)}, ${SWEEPS[4].toFixed(2)}, phase, .09, .34, jitter, .14);
+    float g = sweepMask(arrival.y, ${SWEEPS[1].toFixed(2)}, ${SWEEPS[2].toFixed(2)}, phase, .08, .26, jitter, .12, ${Math.min(SEASON_TARGETS.summer, SWEEPS[2]).toFixed(2)});
+    float b = sweepMask(arrival.z, ${SWEEPS[2].toFixed(2)}, ${SWEEPS[3].toFixed(2)}, phase, .10, .40, jitter, .18, ${Math.min(SEASON_TARGETS.autumn, SWEEPS[3]).toFixed(2)});
+    float w = sweepMask(arrival.w, ${SWEEPS[3].toFixed(2)}, ${SWEEPS[4].toFixed(2)}, phase, .09, .34, jitter, .14, ${Math.min(SEASON_TARGETS.winter, SWEEPS[4]).toFixed(2)});
     return vec4(1. - g, max(0., g - b), max(0., b - w), w);
   }
   float thawMask(float phase) {
