@@ -232,9 +232,11 @@
 }
 
 .help-card {
-  width: min(640px, 100%);
-  max-height: min(calc(var(--stage-h, 100vh) - 32px - var(--safe-top, 0px) - var(--safe-bottom, 0px)), 560px);
+  width: min(800px, 100%);
+  max-height: min(calc(var(--stage-h, 100vh) - 32px - var(--safe-top, 0px) - var(--safe-bottom, 0px)), 640px);
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(231, 184, 104, 0.35) transparent;
   padding: 20px 22px;
   border-radius: 20px;
   background: var(--glass-bg-strong);
@@ -279,7 +281,7 @@
 
 .help-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
   gap: 18px;
 }
 
@@ -316,8 +318,16 @@
 
 .help-col .key-list li {
   flex-direction: row;
-  align-items: center;
+  align-items: baseline;
   gap: 8px;
+}
+
+.help-col .key-list .keys {
+  flex: 0 0 64px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
 }
 
 .help-col kbd {
@@ -346,7 +356,7 @@
 }
 
 html.force-landscape .help-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
 }
 
 html.mobile-device .help-card {
