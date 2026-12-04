@@ -737,7 +737,7 @@ export function startApp(subject = seasonsSubject) {
       await music.prepare();
     }
 
-    window.__player = {
+    if (import.meta.env.DEV) window.__player = {
       renderAt,
       scene,
       clock: music.getClock,

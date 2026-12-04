@@ -286,15 +286,11 @@ function paintCat(ctx, P, white) {
   ctx.ellipse(hx + hr * 0.98, hy + hr * 0.26, 2.2, 1.6, 0, 0, Math.PI * 2);
   ctx.fill();
 }
-function frameTex(action, ph, white, facing) {
+function frameTex(action, ph, white) {
   const off = document.createElement("canvas");
   off.width = CW;
   off.height = CH;
   const o = off.getContext("2d");
-  if (facing < 0) {
-    o.translate(CW, 0);
-    o.scale(-1, 1);
-  }
   paintCat(o, pose(action, ph), white);
   return canvasTex(CW, CH, (ctx) => {
     const rim = white ? "rgba(196,150,96,.95)" : "rgba(150,195,255,1)";
@@ -343,9 +339,15 @@ function stepOnDial(x, z, tx, tz, maxStep) {
 }
 export function makeCat(scene, white, surfaceHeight) {
   const tex = {};
-  for (const [action, n] of Object.entries(FRAMES)) for (const facing of [1, -1])
-    tex[action + facing] = Array.from({ length: n }, (_, i) => frameTex(action, i / n * Math.PI * 2, white, facing));
-  const material2 = new THREE.SpriteMaterial({ map: tex.sit1[0], alphaTest: 0.1, transparent: true, depthWrite: false });
+  for (const [action, n] of Object.entries(FRAMES))
+    tex[action] = Array.from({ length: n }, (_, i) => frameTex(action, i / n * Math.PI * 2, white));
+  const material2 = new THREE.SpriteMaterial({ map: tex.sit[0], alphaTest: 0.1, transparent: true, depthWrite: false });
+  // 单朝向纹理 + UV 水平翻转，避免为每个动作再烘一份镜像贴图
+  function setFacingMap(face) {
+    const flip = face < 0;
+    material2.map.repeat.x = flip ? -1 : 1;
+    material2.map.offset.x = flip ? 1 : 0;
+  }
   const cat = new THREE.Sprite(material2);
   const W = 1.55, H = W * CH / CW;
   cat.scale.set(W, H, 1);
@@ -564,11 +566,12 @@ export function makeCat(scene, white, surfaceHeight) {
         const opacity = p.opacity ?? 1;
         const visible = p.visible !== false && opacity > 0.005;
         const shadowOp = p.shadowOpacity ?? opacity;
-        const list = tex[st.action + st.face] || tex.sit1;
+        const list = tex[st.action] || tex.sit;
         const rate = RATE[st.action] || 1;
         st.phase += stepDt * rate;
         const frame = Math.floor((st.phase + seed) * list.length) % list.length;
         material2.map = list[Math.max(0, frame % list.length)];
+        setFacingMap(st.face);
         material2.rotation = p.rot ?? (st.action === "cuddle" ? -st.face * 0.12 * st.lean : 0);
         material2.opacity = opacity;
         material2.alphaTest = opacity < 0.98 ? 0.02 : 0.1;
@@ -993,13 +996,14 @@ export function makeCat(scene, white, surfaceHeight) {
         squashY *= 1 - bump * 0.12;
       }
 
-      const list = tex[st.action + st.face] || tex.sit1;
+      const list = tex[st.action] || tex.sit;
       const rate = RATE[st.action] || 1;
       st.phase += stepDt * rate;
       const frame = st.mode === "script" && st.blend <= 0.01
         ? Math.floor(((t - script.t0) * rate + seed) * list.length) % list.length
         : Math.floor((st.phase + seed) * list.length) % list.length;
       material2.map = list[Math.max(0, frame % list.length)];
+      setFacingMap(st.face);
       material2.rotation = rot;
       cat.scale.set(W * squashX, H * squashY, 1);
       const ground = surfaceHeight(st.x, st.z, t);

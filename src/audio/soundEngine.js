@@ -1,6 +1,7 @@
 const PENTA = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66];
 
 export function createSoundEngine(audioState) {
+  let windBuffer = null;
   function ensureContext() {
     if (audioState.muted) return null;
     if (!audioState.ctx) {
@@ -72,12 +73,15 @@ export function createSoundEngine(audioState) {
     wind() {
       const ctx = ensureContext();
       if (!ctx || !audioState.gain) return;
-      const len = Math.floor(ctx.sampleRate * 0.9);
-      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-      const data = buf.getChannelData(0);
-      for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * 0.5;
+      if (!windBuffer || windBuffer.sampleRate !== ctx.sampleRate) {
+        const len = Math.floor(ctx.sampleRate * 0.9);
+        windBuffer = ctx.createBuffer(1, len, ctx.sampleRate);
+        const data = windBuffer.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * 0.5;
+      }
       const src = ctx.createBufferSource();
-      src.buffer = buf;
+      src.buffer = windBuffer;
+      src.playbackRate.value = 0.95 + Math.random() * 0.1;
       const filt = ctx.createBiquadFilter();
       filt.type = "bandpass";
       filt.frequency.setValueAtTime(520, ctx.currentTime);
