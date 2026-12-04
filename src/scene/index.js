@@ -20,6 +20,7 @@ import { makeDial, makeHand } from "./dial.js";
 import { makeBlossoms, makeGrass, makeWeather } from "./grass.js";
 import { makeSnow, snowHeight } from "./snow.js";
 import { TREE, makeWillow } from "./willow.js";
+import { windDirAt } from "./wind.js";
 import { makeMeteors } from "./meteors.js";
 import { makeButterflies } from "./butterflies.js";
 import { catState, clampToDial, makeCat } from "./cats.js";
@@ -193,6 +194,8 @@ function create(stage, opts) {
     uCursor: { value: new THREE.Vector3(99, 0, 99) },
     uBurst: { value: new THREE.Vector4(99, 99, 0, 0) },
     uGustBoost: { value: 0 },
+    uWindWave: { value: new THREE.Vector4(0, 0, 0, 0) },
+    uWindDir: { value: new THREE.Vector2(1, 0) },
     uSnowForce: { value: 0 },
     uDialReveal: { value: 1 },
     uWillowReveal: { value: 1 },
@@ -266,6 +269,9 @@ function create(stage, opts) {
   const hover = { active: false, x: 99, z: 99, strength: 0, hitType: null, catIndex: -1 };
   const burst = { x: 99, z: 99, r: 0, strength: 0 };
   let gustBoost = 0;
+  let gustTarget = 0;
+  const windWave = { x: TREE[0] + 0.35, z: TREE[1] + 0.25, r: 0.3, strength: 0, dx: 1, dz: 0 };
+  const windReactions = [];
   let handGlow = 0;
   let hubGlow = 0;
   let welcomeGlow = 0;
@@ -501,8 +507,15 @@ function create(stage, opts) {
     }
     if (it >= 9.05 && !introFxMarks.autumnWillow) {
       introFxMarks.autumnWillow = true;
-      gustBoost = Math.max(gustBoost, 0.58);
-      fx.spawnSeasonal(TREE[0] + 0.5, 2.2, TREE[1] + 0.3, 22, 2.2, 14.2, { lifeScale: 0.54 });
+      gustTarget = Math.max(gustTarget, 0.58);
+      fx.spawnSeasonal(TREE[0] + 0.4, 2.5, TREE[1] + 0.2, 18, 1.4, 14.2, {
+        origins: tree.crown,
+        wind: windDirAt(animT),
+        windSpeed: 1.25,
+        stagger: 0.4,
+        sizeScale: 0.82,
+        lifeScale: 0.7
+      });
     }
     if (it >= 9.95 && !introFxMarks.winter) {
       introFxMarks.winter = true;
@@ -1005,25 +1018,58 @@ function create(stage, opts) {
     fx.spawnSeasonal(x, 0.55, z, 3, 0.35, t);
   }
 
+  function queueWindReaction(delay = 0.38) {
+    if (windReactions.length) return;
+    const s = getSeasonName(lastT);
+    windReactions.push({
+      t: delay,
+      line: Math.random() < 0.72 ? pickRandom(WIND_LINES[s] || WIND_LINES.spring) : null
+    });
+  }
+
+  function kickWindWave(strength, wind) {
+    windWave.x = TREE[0] + 0.35;
+    windWave.z = TREE[1] + 0.25;
+    windWave.r = 0.3;
+    windWave.strength = Math.min(1.25, windWave.strength * 0.5 + strength);
+    windWave.dx = wind[0];
+    windWave.dz = wind[1];
+  }
+
   function shakeWillow(power = 1.15) {
-    gustBoost = Math.min(2.2, gustBoost + power);
-    fx.spawnSeasonal(TREE[0] + 0.4, 2.5, TREE[1] + 0.2, 34, 1.85, lastT);
-    fx.addRipple(TREE[0] + 0.4, 0.6, TREE[1] + 0.2, "rgba(218,244,195,0.9)", 52);
-    triggerBurst(TREE[0] + 0.8, TREE[1] + 0.8, 0.9);
-    cats.forEach((c) => c.reactWind());
-    if (Math.random() < 0.72) {
-      const s = getSeasonName(lastT);
-      fx.addBubble(Math.random() < 0.5 ? 0 : 1, pickRandom(WIND_LINES[s] || WIND_LINES.spring), 2.0);
-    }
+    gustTarget = Math.min(2.3, gustTarget + power * 1.05);
+    const wind = windDirAt(lastAnimT);
+    // 从树冠各处错时脱落，再顺着同一阵风斜斜飘过草坪
+    fx.spawnSeasonal(TREE[0] + 0.4, 2.6, TREE[1] + 0.2, Math.round(10 + power * 10), 1.4, lastT, {
+      origins: tree.crown,
+      wind,
+      windSpeed: 0.95 + power * 0.45,
+      stagger: 0.42,
+      sizeScale: 0.82,
+      lifeScale: 1.05
+    });
+    kickWindWave(power * 0.8, wind);
+    queueWindReaction(0.55 + power * 0.06);
   }
 
   function triggerWind() {
-    gustBoost = Math.min(2.4, gustBoost + 1.45);
-    fx.spawnSeasonal(TREE[0] + 0.5, 2.2, TREE[1] + 0.3, 28, 2.0, lastT);
-    fx.spawnSeasonal(0, 1.4, 0.6, 26, 3.8, lastT);
-    cats.forEach((c) => c.reactWind());
-    const s = getSeasonName(lastT);
-    fx.addBubble(Math.random() < 0.5 ? 0 : 1, pickRandom(WIND_LINES[s] || WIND_LINES.spring), 2.1);
+    gustTarget = Math.min(2.5, gustTarget + 1.5);
+    const wind = windDirAt(lastAnimT);
+    fx.spawnSeasonal(TREE[0] + 0.4, 2.4, TREE[1] + 0.2, 22, 1.6, lastT, {
+      origins: tree.crown,
+      wind,
+      windSpeed: 1.55,
+      stagger: 0.5,
+      sizeScale: 0.85
+    });
+    fx.spawnSeasonal(0, 1.4, 0.6, 16, 3.0, lastT, {
+      wind,
+      windSpeed: 1.65,
+      stagger: 0.6,
+      sizeScale: 0.85
+    });
+    kickWindWave(1.1, wind);
+    queueWindReaction(0.72);
   }
 
   function celebrateMilestone() {
@@ -1307,9 +1353,29 @@ function create(stage, opts) {
       uniforms.uThaw.value = activeFrame ? (activeFrame.thaw ?? 0) : (springWrap ? springWrap.thaw : 0);
       uniforms.uThawStart.value = activeFrame ? 0 : (springWrap ? springWrap.thawStart : 0);
 
-      gustBoost *= Math.exp(-stepDt * 1.45);
-      if (gustBoost < 0.005) gustBoost = 0;
+      gustTarget *= Math.exp(-stepDt * 1.15);
+      if (gustTarget < 0.005) gustTarget = 0;
+      gustBoost += (gustTarget - gustBoost) * Math.min(1, stepDt * 9);
+      if (gustBoost < 0.004 && gustTarget === 0) gustBoost = 0;
       uniforms.uGustBoost.value = gustBoost;
+
+      if (windWave.strength > 0.01) {
+        windWave.r += stepDt * 9.5;
+        windWave.strength *= Math.exp(-stepDt * 1.55);
+        uniforms.uWindWave.value.set(windWave.x, windWave.z, windWave.r, windWave.strength);
+        uniforms.uWindDir.value.set(windWave.dx, windWave.dz);
+      } else {
+        uniforms.uWindWave.value.set(0, 0, 0, 0);
+      }
+
+      for (let i = windReactions.length - 1; i >= 0; i--) {
+        const wr = windReactions[i];
+        wr.t -= stepDt;
+        if (wr.t > 0) continue;
+        windReactions.splice(i, 1);
+        cats.forEach((c) => c.reactWind());
+        if (wr.line) fx.addBubble(Math.random() < 0.5 ? 0 : 1, wr.line, 2.0);
+      }
 
       welcomeGlow *= Math.exp(-stepDt * 2.1);
       if (welcomeGlow < 0.005) welcomeGlow = 0;

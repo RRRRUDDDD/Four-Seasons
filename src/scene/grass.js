@@ -41,6 +41,8 @@ export function makeGrass(scene, uniforms, rand) {
       uniform vec4 uCats;
       uniform vec3 uCursor;
       uniform vec4 uBurst;
+      uniform vec4 uWindWave;
+      uniform vec2 uWindDir;
       uniform float uDialReveal;
       attribute vec3 aRoot;
       attribute vec4 aSeed,aArrival;
@@ -83,6 +85,10 @@ export function makeGrass(scene, uniforms, rand) {
         vec2 bDiff=aRoot.xz-uBurst.xy;
         float bDist=length(bDiff);
         float bRing=uBurst.w*exp(-pow((bDist-uBurst.z)*3.2,2.))*smoothstep(3.4,0.,bDist);
+        // 摇柳唤风的阵风前沿：一圈顺风的草浪从树根部扫过草坪
+        float wDist=length(aRoot.xz-uWindWave.xy);
+        float wFront=uWindWave.w*exp(-pow((wDist-uWindWave.z)*1.5,2.))
+          *smoothstep(0.,.5,uWindWave.z)*(1.-smoothstep(8.,9.8,wDist));
         height*=crushed*(1.-.28*cPush);
         float taper=tip*tip*(.74+.26*tip);
         float bow=(.22+.48*aSeed.w)*(.55+.60*tuftNoise)*(.82+.28*sin(uAnimTime*(3.6+3.4*aSeed.y)+aSeed.w*40.));
@@ -92,7 +98,7 @@ export function makeGrass(scene, uniforms, rand) {
         vec2 tang=normalize(vec2(-aRoot.z,aRoot.x)+1e-4);
         vec2 pushDir=cDiff/max(cDist,.05);
         vec2 ringDir=bDiff/max(bDist,.05);
-        p.xz+=taper*grow*(wind*bow*crushed*height*2.4*edgeFlex+vec2(.030,.022)*(aSeed.y-.5)+tang*wav*.05+pushDir*cPush*.22+ringDir*bRing*.26);
+        p.xz+=taper*grow*(wind*bow*crushed*height*2.4*edgeFlex+vec2(.030,.022)*(aSeed.y-.5)+tang*wav*.05+pushDir*cPush*.22+ringDir*bRing*.26+uWindDir*wFront*height*1.6);
         float tipR=length(p.xz);
         if(tipR>${(RADIUS - 0.018).toFixed(3)}){
           p.xz*=${(RADIUS - 0.018).toFixed(3)}/tipR;
@@ -115,6 +121,7 @@ export function makeGrass(scene, uniforms, rand) {
         vec3 glint=mix(vec3(.16,.12,.03),vec3(.32,.38,.48),winterW);
         vColor+=glint*(wav*.5+trail(aRoot.xz)*.55)*grow*tip*tip*(1.-.45*winterW);
         vColor+=vec3(.24,.20,.09)*(cPush*.55+bRing*.85)*grow*tip;
+        vColor+=vec3(.26,.21,.10)*wFront*grow*(.35+.65*tip);
         // 霜先落在草尖，颜色从枯黄过渡到雪白，而不是直接刷一层灰
         float frost=wi.x*smoothstep(.75-.55*wi.x,1.,tip+.12*aSeed.y);
         vec3 frostCol=mix(vec3(.62,.55,.38),vec3(.83,.87,.94),snowSink);

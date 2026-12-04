@@ -105,30 +105,62 @@ export function createFXOverlay({ project3D, getCatWorldPos, getGustBoost }) {
     const s = getSeasonName(t);
     const kind = opts.kind || (s === "spring" ? "petal" : s === "summer" ? "firefly" : s === "autumn" ? "leaf" : "snow");
     const lifeScale = opts.lifeScale ?? 1;
+    const wind = opts.wind;
+    const windSpeed = opts.windSpeed ?? (kind === "firefly" ? 0.5 : kind === "snow" ? 0.85 : 1.3);
+    const sizeScale = opts.sizeScale ?? 1;
+    const stagger = opts.stagger ?? 0;
+    const origins = opts.origins && opts.origins.length ? opts.origins : null;
     for (let i = 0; i < count; i++) {
       const a = Math.random() * TAU;
       const r = Math.random() * spread;
-      const vx = kind === "leaf" ? 0.9 + Math.random() * 1.4 : Math.cos(a) * (0.25 + Math.random() * 0.65);
-      const vz = kind === "leaf" ? 0.3 + Math.random() * 0.8 : Math.sin(a) * (0.25 + Math.random() * 0.65);
-      const vy =
-        kind === "firefly"
-          ? 0.35 + Math.random() * 0.6
-          : kind === "snow"
-            ? -0.25 - Math.random() * 0.35
-            : 0.15 + Math.random() * 0.55;
+      let px = x + Math.cos(a) * r;
+      let py = y + Math.random() * 0.6;
+      let pz = z + Math.sin(a) * r;
+      if (origins) {
+        const o = origins[(Math.random() * origins.length) | 0];
+        px = o[0] + (Math.random() - 0.5) * 0.22;
+        py = o[1] + (Math.random() - 0.5) * 0.18;
+        pz = o[2] + (Math.random() - 0.5) * 0.22;
+      }
+      let vx, vy, vz;
+      if (wind) {
+        // 顺风为主、少量横向散开：像被一阵风从枝头带走，而不是原地炸开
+        const kindSpeed = kind === "firefly" ? 0.45 : kind === "snow" ? 0.85 : 1;
+        const along = windSpeed * kindSpeed * (0.55 + Math.random() * 0.95);
+        const side = (Math.random() - 0.5) * (kind === "firefly" ? 0.22 : 0.6);
+        vx = wind[0] * along - wind[1] * side;
+        vz = wind[1] * along + wind[0] * side;
+        vy =
+          kind === "firefly"
+            ? 0.28 + Math.random() * 0.4
+            : kind === "snow"
+              ? -0.18 - Math.random() * 0.26
+              : 0.05 + Math.random() * 0.22;
+      } else {
+        vx = kind === "leaf" ? 0.9 + Math.random() * 1.4 : Math.cos(a) * (0.25 + Math.random() * 0.65);
+        vz = kind === "leaf" ? 0.3 + Math.random() * 0.8 : Math.sin(a) * (0.25 + Math.random() * 0.65);
+        vy =
+          kind === "firefly"
+            ? 0.35 + Math.random() * 0.6
+            : kind === "snow"
+              ? -0.25 - Math.random() * 0.35
+              : 0.15 + Math.random() * 0.55;
+      }
+      const baseSize = kind === "firefly" ? 3.5 + Math.random() * 3.5 : 4.5 + Math.random() * 5;
       fxSeasonal.push({
-        x: x + Math.cos(a) * r,
-        y: y + Math.random() * 0.6,
-        z: z + Math.sin(a) * r,
+        x: px,
+        y: py,
+        z: pz,
         vx,
         vy,
         vz,
         kind,
-        size: kind === "firefly" ? 3.5 + Math.random() * 3.5 : 4.5 + Math.random() * 5,
+        wind: wind ? 1 : 0,
+        size: baseSize * sizeScale,
         rot: Math.random() * TAU,
         vrot: (Math.random() - 0.5) * 5,
         hue: Math.random(),
-        age: 0,
+        age: -Math.random() * stagger,
         maxAge: (2.0 + Math.random() * 1.8) * lifeScale,
         phase: Math.random() * TAU
       });
@@ -479,13 +511,33 @@ export function createFXOverlay({ project3D, getCatWorldPos, getGustBoost }) {
       const matchesSeason = isThawingSpring ? p.kind === "petal" : p.kind === activeKind;
       const ageSpeed = matchesSeason ? 1 : introVisual ? 2.85 : 1.75;
       p.age += stepDt * ageSpeed;
+      if (p.age < 0) continue;
       if (p.age >= p.maxAge) {
         fxSeasonal.splice(i, 1);
         continue;
       }
       const u = p.age / p.maxAge;
       const breeze = 1 + gustBoost * 1.3;
-      if (p.kind === "firefly") {
+      if (p.wind) {
+        // 风送微粒：初速里已有顺风分量，随时间缓慢收速，只保留轻微漂摆
+        const coast = 0.62 + 0.6 * Math.max(0, 1 - u * 1.45);
+        if (p.kind === "firefly") {
+          p.x += (p.vx * coast + Math.sin(animT * 2.4 + p.phase) * 0.3) * stepDt;
+          p.y += (p.vy + Math.cos(animT * 1.9 + p.phase) * 0.16) * stepDt;
+          p.z += (p.vz * coast + Math.cos(animT * 2.1 + p.phase) * 0.3) * stepDt;
+        } else {
+          p.vx *= 1 - Math.min(0.5, stepDt * 0.35);
+          p.vz *= 1 - Math.min(0.5, stepDt * 0.35);
+          p.x += (p.vx * coast + Math.sin(animT * 3 + p.phase) * 0.34) * stepDt;
+          p.y += (p.vy - (p.kind === "snow" ? 0.1 : p.kind === "leaf" ? 0.46 : 0.34) * u) * stepDt;
+          p.z += (p.vz * coast + Math.cos(animT * 2.6 + p.phase) * 0.28) * stepDt;
+          if (p.y < 0.18) {
+            p.y = 0.18;
+            p.vx *= 0.9;
+            p.vz *= 0.9;
+          }
+        }
+      } else if (p.kind === "firefly") {
         p.x += (p.vx * 0.4 + Math.sin(animT * 2.4 + p.phase) * 0.45) * stepDt;
         p.y += (p.vy + Math.cos(animT * 1.9 + p.phase) * 0.22) * stepDt;
         p.z += (p.vz * 0.4 + Math.cos(animT * 2.1 + p.phase) * 0.45) * stepDt;

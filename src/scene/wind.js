@@ -15,6 +15,12 @@ export const GUSTS = [
 
 const gustExpr = GUSTS.map(([t, a]) => `exp(-pow((t-${t.toFixed(2)})/.75,2.))*${a.toFixed(2)}`).join("+");
 
+// 与 GLSL windDir 保持同一风向，供 CPU 侧微粒顺风飘散
+export function windDirAt(t) {
+  const a = 0.4 + 0.22 * Math.sin(t * 0.13 + 0.6) + 0.12 * Math.sin(t * 0.37 + 2.1);
+  return [Math.cos(a), Math.sin(a)];
+}
+
 export const WIND_GLSL = /* glsl */ `
   uniform float uAnimTime, uGustBoost;
   // 季节底风：春微风 / 夏较静 / 秋渐起清风 / 冬转弱
