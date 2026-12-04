@@ -259,6 +259,7 @@ function create(stage, opts) {
   const liveTrail = [[], []];
   const userSnowTrail = [];
   let lastTrailT = -1;
+  let trailCleared = false;
   let seasonLocked = true;
   let lastT = 0;
   let lastAnimT = 0;
@@ -289,6 +290,14 @@ function create(stage, opts) {
   let springWrap = null;
   const lastReveal = { skyRev: 1, dialRev: 1, handRev: 1, willowRev: 1 };
   const lastCamLook = new THREE.Vector3(0, 1.35, 0);
+  const _camBase = [0, 0, 0, 0];
+  const _camA = [0, 0, 0, 0];
+  const _camB = [0, 0, 0, 0];
+  const _camArgs = [0, 0, 0, 0];
+  const _endPos = new THREE.Vector3();
+  const _endLook = new THREE.Vector3();
+  const _startPos = new THREE.Vector3();
+  const _startLook = new THREE.Vector3();
   const lastCatIntroPoses = [null, null];
 
   function applyWorldReveal(skyRev, dialRev, handRev, willowRev, worldVis, endingVis = true) {
@@ -651,10 +660,15 @@ function create(stage, opts) {
     };
   }
 
+  const _p3 = new THREE.Vector3();
+  const _projOut = { x: 0, y: 0, z: 0 };
   function project3D(x, y, z, W, H) {
-    const v = new THREE.Vector3(x, y, z).project(camera);
+    const v = _p3.set(x, y, z).project(camera);
     if (v.z > 1.05 || v.z < -1.05) return null;
-    return { x: (v.x * 0.5 + 0.5) * W, y: (-v.y * 0.5 + 0.5) * H, z: v.z };
+    _projOut.x = (v.x * 0.5 + 0.5) * W;
+    _projOut.y = (-v.y * 0.5 + 0.5) * H;
+    _projOut.z = v.z;
+    return _projOut;
   }
 
   const fx = createFXOverlay({
@@ -734,11 +748,12 @@ function create(stage, opts) {
     return kind;
   }
 
+  const _ray3 = new THREE.Vector3();
+  const _rayOut = { origin: camera.position, dir: _ray3 };
   function screenRay(nx, ny) {
     camera.updateMatrixWorld();
-    const origin = camera.position;
-    const dir = new THREE.Vector3(nx, ny, 0.5).unproject(camera).sub(origin).normalize();
-    return { origin, dir };
+    _ray3.set(nx, ny, 0.5).unproject(camera).sub(camera.position).normalize();
+    return _rayOut;
   }
 
   function rayToDial(nx, ny, y = 0.22) {
@@ -1090,10 +1105,15 @@ function create(stage, opts) {
       liveTrail[0].length = 0;
       liveTrail[1].length = 0;
       userSnowTrail.length = 0;
-      uniforms.uTrail.value.forEach((v) => v.set(99, 99));
+      if (!trailCleared) {
+        const arr = uniforms.uTrail.value;
+        for (let i = 0; i < arr.length; i++) arr[i].set(99, 99);
+        trailCleared = true;
+      }
       lastTrailT = t;
       return;
     }
+    trailCleared = false;
     if (Math.abs(t - lastTrailT) > 1.4) {
       liveTrail[0].length = 0;
       liveTrail[1].length = 0;
@@ -1118,15 +1138,104 @@ function create(stage, opts) {
         }
       }
     }
-    const pts = [];
+    const uTrail = uniforms.uTrail.value;
+    let idx = 0;
     for (let ci = 0; ci < 2; ci++) {
-      pts.push(...liveTrail[ci]);
-      while (pts.length < (ci + 1) * 22) pts.push([99, 99]);
+      const arr = liveTrail[ci];
+      const n = Math.min(arr.length, 22);
+      for (let k = 0; k < n; k++) uTrail[idx++].set(arr[k][0], arr[k][1]);
+      for (let k = n; k < 22; k++) uTrail[idx++].set(99, 99);
     }
-    pts.push(...userSnowTrail);
-    while (pts.length < 64) pts.push([99, 99]);
-    uniforms.uTrail.value.forEach((v, i) => v.set(...(pts[i] ?? [99, 99])));
+    const uCount = Math.min(userSnowTrail.length, 20);
+    for (let k = 0; k < uCount; k++) uTrail[idx++].set(userSnowTrail[k][0], userSnowTrail[k][1]);
+    while (idx < uTrail.length) uTrail[idx++].set(99, 99);
   }
+
+  let envT = 0;
+  const _hoverEnv = { x: 0, z: 0 };
+  const _otherPos = [[0, 0], [0, 0]];
+  const envBase = {
+    locked: true,
+    thaw: 0,
+    lure: null,
+    wand: null,
+    hover: null,
+    onTouchLure(white, x, z) {
+      const idx = white ? 0 : 1;
+      const gy = catSurface(x, z, envT);
+      if (activeLure && activeLure.bouncesLeft > 0) {
+        batLure(x, z);
+        fx.spawnSeasonal(x, gy + 0.3, z, 10, 0.45, envT);
+        fx.addRipple(x, gy + 0.1, z, white ? "rgba(255,220,162,1)" : "rgba(156,204,255,1)", 42);
+        say(idx, "bat", 1.4);
+        triggerBurst(x, z, 0.72);
+        if (onEventCb) onEventCb("bounce", idx);
+        return "bat";
+      }
+      activeLure = null;
+      fx.addHearts(x, gy + 0.6, z, 8, white ? "warm" : "blue");
+      fx.spawnSeasonal(x, gy + 0.35, z, 20, 0.75, envT);
+      fx.addRipple(x, gy + 0.1, z, "rgba(255,212,158,1)", 52);
+      say(idx, "catch", 1.9);
+      triggerBurst(x, z, 0.9);
+      const other = cats[1 - idx];
+      const [ox, , oz] = other.getWorldPos();
+      if (Math.hypot(ox - x, oz - z) < 1.6 && Math.random() < 0.6) startPairPlay("nuzzle");
+      if (onEventCb) onEventCb("catch", idx);
+      return "catch";
+    },
+    onCurious(white) {
+      say(white ? 0 : 1, "curious", 1.7);
+    },
+    onSpontaneousCuddle() {
+      if (cats[0].isAirborne() || cats[1].isAirborne() || cats[0].isDragged() || cats[1].isDragged()) return;
+      startPairPlay(pickPairKind());
+    },
+    onSummonArrive(white, x, z) {
+      const gy = catSurface(x, z, envT);
+      fx.addHearts(x, gy + 0.6, z, 4, white ? "warm" : "blue");
+      if (lastAnimT - summonMeet.at < 1.1) summonMeet.count += 1;
+      else summonMeet.count = 1;
+      summonMeet.at = lastAnimT;
+      if (summonMeet.count >= 2) {
+        summonMeet.count = 0;
+        startPairPlay("nuzzle");
+      }
+    },
+    onPairDone(white) {
+      const [x, , z] = cats[white ? 0 : 1].getWorldPos();
+      triggerBurst(x, z, 0.45);
+    },
+    onLand(x, z) {
+      triggerBurst(x, z, 0.55);
+    },
+    onDragLand(white, x, z) {
+      const idx = white ? 0 : 1;
+      const gy = catSurface(x, z, envT);
+      triggerBurst(x, z, 0.78);
+      pushUserSnowMark(x, z);
+      fx.addRipple(x, gy + 0.08, z, white ? "rgba(255,220,158,0.95)" : "rgba(156,204,255,0.95)", 46);
+      fx.spawnSeasonal(x, gy + 0.18, z, 10, 0.42, envT, { lifeScale: 0.75 });
+      const other = cats[1 - idx];
+      const [ox, oy, oz] = other.getWorldPos();
+      const d = Math.hypot(ox - x, oz - z);
+      const twinCuddle = d < 1.35 && !other.isAirborne() && !other.isDragged();
+      if (twinCuddle) {
+        cats[idx].nuzzleWith(ox);
+        other.nuzzleWith(x);
+        fx.addHearts((x + ox) * 0.5, Math.max(gy, oy) + 0.7, (z + oz) * 0.5, 11, "warm");
+        say(idx, "pairNuzzle", 2.3);
+        say(1 - idx, "pairNuzzle", 2.3);
+      } else {
+        say(idx, d < 2.4 ? "landNear" : "land", 1.7);
+      }
+      if (onEventCb) onEventCb("cat_land", { idx, twinCuddle });
+    }
+  };
+  const catEnvWhite = Object.create(envBase);
+  const catEnvBlack = Object.create(envBase);
+  catEnvWhite.otherPos = _otherPos[0];
+  catEnvBlack.otherPos = _otherPos[1];
 
   return {
     counts: { blades, cats: cats.length, ...tree.counts },
@@ -1486,48 +1595,45 @@ function create(stage, opts) {
 
       let baseCam;
       if (exitFrame) {
-        baseCam = camAt(introExit.targetT);
+        baseCam = camAt(introExit.targetT, _camBase);
       } else if (introFrame && introFrame.camSpringBlend > 0) {
-        const winterCam = camAt(SWEEPS[SWEEPS.length - 1]);
-        const springCam = camAt(SPRING_TARGET_T);
+        camAt(SWEEPS[SWEEPS.length - 1], _camA);
+        camAt(SPRING_TARGET_T, _camB);
         const cb = introFrame.camSpringBlend;
-        baseCam = winterCam.map((v, i) => v + (springCam[i] - v) * cb);
+        for (let i = 0; i < 4; i++) _camBase[i] = _camA[i] + (_camB[i] - _camA[i]) * cb;
+        baseCam = _camBase;
       } else if (springWrap && springWrap.camBlend > 0) {
-        const fromCam = camAt(Math.max(0, effectiveT));
-        const springCam = camAt(SPRING_TARGET_T);
+        camAt(Math.max(0, effectiveT), _camA);
+        camAt(SPRING_TARGET_T, _camB);
         const cb = smooth(springWrap.camBlend);
-        baseCam = fromCam.map((v, i) => v + (springCam[i] - v) * cb);
+        for (let i = 0; i < 4; i++) _camBase[i] = _camA[i] + (_camB[i] - _camA[i]) * cb;
+        baseCam = _camBase;
       } else {
-        baseCam = camAt(Math.max(0, effectiveT));
+        baseCam = camAt(Math.max(0, effectiveT), _camBase);
       }
 
       const isPortraitView = camera.aspect < 0.9;
-      placeOrbitCamera(
-        camera,
-        [
-          baseCam[0] + camOff.az + parallax.az,
-          Math.max(7.8, Math.min(24.5, baseCam[1] + camOff.dist)),
-          Math.max(2.6, Math.min(16.6, baseCam[2] + camOff.camY + parallax.y)),
-          baseCam[3]
-        ],
-        isPortraitView
-      );
+      _camArgs[0] = baseCam[0] + camOff.az + parallax.az;
+      _camArgs[1] = Math.max(7.8, Math.min(24.5, baseCam[1] + camOff.dist));
+      _camArgs[2] = Math.max(2.6, Math.min(16.6, baseCam[2] + camOff.camY + parallax.y));
+      _camArgs[3] = baseCam[3];
+      placeOrbitCamera(camera, _camArgs, isPortraitView);
       lastCamLook.set(0, baseCam[3] + (isPortraitView ? 0.8 : 0), 0);
 
       if (exitFrame && exitFrame.camBlend < 0.999) {
-        const endPos = camera.position.clone();
-        const endLook = lastCamLook.clone();
-        camera.position.lerpVectors(exitFrame.exitCam.fromPos, endPos, exitFrame.camBlend);
-        lastCamLook.lerpVectors(exitFrame.exitCam.fromLook, endLook, exitFrame.camBlend);
+        _endPos.copy(camera.position);
+        _endLook.copy(lastCamLook);
+        camera.position.lerpVectors(exitFrame.exitCam.fromPos, _endPos, exitFrame.camBlend);
+        lastCamLook.lerpVectors(exitFrame.exitCam.fromLook, _endLook, exitFrame.camBlend);
         camera.lookAt(lastCamLook);
       } else if (introFrame && introFrame.camBlend < 0.999) {
-        const endPos = camera.position.clone();
-        const endLook = lastCamLook.clone();
+        _endPos.copy(camera.position);
+        _endLook.copy(lastCamLook);
         const startPosArr = isPortraitView ? introFrame.voidCam.posPortrait : introFrame.voidCam.pos;
-        const startPos = new THREE.Vector3(...startPosArr);
-        const startLook = new THREE.Vector3(...introFrame.voidCam.look);
-        camera.position.lerpVectors(startPos, endPos, introFrame.camBlend);
-        lastCamLook.lerpVectors(startLook, endLook, introFrame.camBlend);
+        _startPos.set(startPosArr[0], startPosArr[1], startPosArr[2]);
+        _startLook.set(introFrame.voidCam.look[0], introFrame.voidCam.look[1], introFrame.voidCam.look[2]);
+        camera.position.lerpVectors(_startPos, _endPos, introFrame.camBlend);
+        lastCamLook.lerpVectors(_startLook, _endLook, introFrame.camBlend);
         camera.lookAt(lastCamLook);
       }
 
@@ -1538,87 +1644,25 @@ function create(stage, opts) {
 
       const pos0 = cats[0].getWorldPos();
       const pos1 = cats[1].getWorldPos();
-      const envBase = {
-        locked: seasonLocked,
-        thaw: uniforms.uThaw.value,
-        lure: activeLure,
-        wand: wandState.active ? wandState : null,
-        hover: hover.active && !wandState.active ? { x: hover.x, z: hover.z } : null,
-        onTouchLure(white, x, z) {
-          const idx = white ? 0 : 1;
-          const gy = catSurface(x, z, effectiveT);
-          if (activeLure && activeLure.bouncesLeft > 0) {
-            batLure(x, z);
-            fx.spawnSeasonal(x, gy + 0.3, z, 10, 0.45, effectiveT);
-            fx.addRipple(x, gy + 0.1, z, white ? "rgba(255,220,162,1)" : "rgba(156,204,255,1)", 42);
-            say(idx, "bat", 1.4);
-            triggerBurst(x, z, 0.72);
-            if (onEventCb) onEventCb("bounce", idx);
-            return "bat";
-          }
-          activeLure = null;
-          fx.addHearts(x, gy + 0.6, z, 8, white ? "warm" : "blue");
-          fx.spawnSeasonal(x, gy + 0.35, z, 20, 0.75, effectiveT);
-          fx.addRipple(x, gy + 0.1, z, "rgba(255,212,158,1)", 52);
-          say(idx, "catch", 1.9);
-          triggerBurst(x, z, 0.9);
-          const other = cats[1 - idx];
-          const [ox, , oz] = other.getWorldPos();
-          if (Math.hypot(ox - x, oz - z) < 1.6 && Math.random() < 0.6) startPairPlay("nuzzle");
-          if (onEventCb) onEventCb("catch", idx);
-          return "catch";
-        },
-        onCurious(white) {
-          say(white ? 0 : 1, "curious", 1.7);
-        },
-        onSpontaneousCuddle() {
-          if (cats[0].isAirborne() || cats[1].isAirborne() || cats[0].isDragged() || cats[1].isDragged()) return;
-          startPairPlay(pickPairKind());
-        },
-        onSummonArrive(white, x, z) {
-          const gy = catSurface(x, z, effectiveT);
-          fx.addHearts(x, gy + 0.6, z, 4, white ? "warm" : "blue");
-          if (lastAnimT - summonMeet.at < 1.1) summonMeet.count += 1;
-          else summonMeet.count = 1;
-          summonMeet.at = lastAnimT;
-          if (summonMeet.count >= 2) {
-            summonMeet.count = 0;
-            startPairPlay("nuzzle");
-          }
-        },
-        onPairDone(white) {
-          const [x, , z] = cats[white ? 0 : 1].getWorldPos();
-          triggerBurst(x, z, 0.45);
-        },
-        onLand(x, z) {
-          triggerBurst(x, z, 0.55);
-        },
-        onDragLand(white, x, z) {
-          const idx = white ? 0 : 1;
-          const gy = catSurface(x, z, effectiveT);
-          triggerBurst(x, z, 0.78);
-          pushUserSnowMark(x, z);
-          fx.addRipple(x, gy + 0.08, z, white ? "rgba(255,220,158,0.95)" : "rgba(156,204,255,0.95)", 46);
-          fx.spawnSeasonal(x, gy + 0.18, z, 10, 0.42, effectiveT, { lifeScale: 0.75 });
-          const other = cats[1 - idx];
-          const [ox, oy, oz] = other.getWorldPos();
-          const d = Math.hypot(ox - x, oz - z);
-          const twinCuddle = d < 1.35 && !other.isAirborne() && !other.isDragged();
-          if (twinCuddle) {
-            cats[idx].nuzzleWith(ox);
-            other.nuzzleWith(x);
-            fx.addHearts((x + ox) * 0.5, Math.max(gy, oy) + 0.7, (z + oz) * 0.5, 11, "warm");
-            say(idx, "pairNuzzle", 2.3);
-            say(1 - idx, "pairNuzzle", 2.3);
-          } else {
-            say(idx, d < 2.4 ? "landNear" : "land", 1.7);
-          }
-          if (onEventCb) onEventCb("cat_land", { idx, twinCuddle });
-        }
-      };
+      envT = effectiveT;
+      envBase.locked = seasonLocked;
+      envBase.thaw = uniforms.uThaw.value;
+      envBase.lure = activeLure;
+      envBase.wand = wandState.active ? wandState : null;
+      if (hover.active && !wandState.active) {
+        _hoverEnv.x = hover.x;
+        _hoverEnv.z = hover.z;
+        envBase.hover = _hoverEnv;
+      } else {
+        envBase.hover = null;
+      }
+      _otherPos[0][0] = pos1[0];
+      _otherPos[0][1] = pos1[2];
+      _otherPos[1][0] = pos0[0];
+      _otherPos[1][1] = pos0[2];
 
-      const white = cats[0].update(effectiveT, stepDt, animT, { ...envBase, otherPos: [pos1[0], pos1[2]] });
-      const black = cats[1].update(effectiveT, stepDt, animT, { ...envBase, otherPos: [pos0[0], pos0[2]] });
+      const white = cats[0].update(effectiveT, stepDt, animT, catEnvWhite);
+      const black = cats[1].update(effectiveT, stepDt, animT, catEnvBlack);
       uniforms.uCats.value.set(...white, ...black);
 
       const attract = hover.active && effectiveT < 11.4 ? [hover.x, hover.z] : null;

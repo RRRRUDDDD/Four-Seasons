@@ -9,8 +9,14 @@ export function cameraPath(keys) {
     const b = keys[i + 1];
     return idx.map((c) => (b[c] - a[c]) / (b[0] - a[0]));
   });
-  return (t) => {
-    if (t >= keys[keys.length - 1][0]) return keys[keys.length - 1].slice(1);
+  return (t, out) => {
+    const target = out || new Array(n);
+    target.length = n;
+    if (t >= keys[keys.length - 1][0]) {
+      const k = keys[keys.length - 1];
+      for (let j = 0; j < n; j++) target[j] = k[j + 1];
+      return target;
+    }
     let i = 0;
     while (t > keys[i + 1][0]) i++;
     const dt = keys[i + 1][0] - keys[i][0];
@@ -19,9 +25,12 @@ export function cameraPath(keys) {
     const h10 = s ** 3 - 2 * s ** 2 + s;
     const h01 = -2 * s ** 3 + 3 * s ** 2;
     const h11 = s ** 3 - s ** 2;
-    return idx.map(
-      (c, j) => h00 * keys[i][c] + h10 * dt * tangents[i][j] + h01 * keys[i + 1][c] + h11 * dt * tangents[i + 1][j]
-    );
+    for (let j = 0; j < n; j++) {
+      const c = idx[j];
+      target[j] =
+        h00 * keys[i][c] + h10 * dt * tangents[i][j] + h01 * keys[i + 1][c] + h11 * dt * tangents[i + 1][j];
+    }
+    return target;
   };
 }
 

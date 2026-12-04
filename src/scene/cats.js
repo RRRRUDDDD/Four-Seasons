@@ -370,6 +370,7 @@ export function makeCat(scene, white, surfaceHeight) {
   };
   let lastAnimT = 0;
   let introPose = null;
+  const _pos = [0, 0, 0];
   function startLeap(tx, tz, h = 0.48, dur = 0.48) {
     const [cx, cz] = clampToDial(tx, tz);
     st.mode = "pounce";
@@ -538,7 +539,10 @@ export function makeCat(scene, white, surfaceHeight) {
       st.vx = 0; st.vz = 0; st.vAir = 0; st.swing = 0; st.swingV = 0; st.pickupBoost = 0; st.landSquash = 0;
     },
     getWorldPos() {
-      return [cat.position.x, cat.position.y, cat.position.z];
+      _pos[0] = cat.position.x;
+      _pos[1] = cat.position.y;
+      _pos[2] = cat.position.z;
+      return _pos;
     },
     isAirborne() {
       return st.air > 0.04;
