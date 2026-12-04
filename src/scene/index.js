@@ -26,15 +26,122 @@ import { catState, clampToDial, makeCat } from "./cats.js";
 import { makeEnding } from "./ending.js";
 import { createFXOverlay } from "./fxOverlay.js";
 
-const WHITE_PET_LINES = ["喵~", "呼噜呼噜", "好舒服呀", "蹭蹭 ♥", "贴贴~", "再摸摸!"];
-const BLACK_PET_LINES = ["咪呜~", "呼噜…", "勉强给你摸 ♥", "贴贴", "尾巴翘起来了", "好痒~"];
-const WHITE_PICKUP_LINES = ["呀! 飞起来啦", "喵呜~ 抱高高", "爪爪悬空啦!", "要去哪儿呀~"];
-const BLACK_PICKUP_LINES = ["喂! 放我下来", "咪呜?!", "高处风好大…", "哼，轻点抱"];
-const CAT_LAND_LINES = ["稳稳落地 ✨", "这里好舒服~", "着陆!", "蹭蹭草地"];
-const CATCH_LINES = ["抓到了!", "扑中啦 ✨", "哼哼~", "好玩!"];
-const BAT_LINES = ["啪! 弹走啦", "看我的!", "接球~", "嘿呀 ✨"];
-const CURIOUS_LINES = ["喵?", "要摸摸吗?", "在看我呀~", "来玩嘛 ✨"];
-const SUMMON_LINES = ["来啦!", "跑过来啦~", "等等我!", "蹭过来 ♥"];
+const LINES = {
+  petSoft: {
+    white: {
+      spring: ["喵~ 春风软软的", "蹭蹭，好暖", "花瓣落身上啦"],
+      summer: ["呼噜呼噜~", "夏夜好舒服", "萤火虫在飞呀"],
+      autumn: ["喵~ 风里有落叶", "好想打滚呀", "蹭蹭 ♥"],
+      winter: ["喵… 好暖和", "靠在你手边~", "雪地里也不冷"]
+    },
+    black: {
+      spring: ["哼，就摸一下", "呼噜… 还行吧", "别捏耳朵"],
+      summer: ["勉为其难让你摸", "尾巴别拽", "凉风正好"],
+      autumn: ["叶子黏爪了…", "呼噜，舒服", "再摸一会儿也行"],
+      winter: ["手好暖…", "就靠一下下", "哼，谁冷啦"]
+    }
+  },
+  petMore: {
+    white: { default: ["再摸摸嘛~", "最喜欢你的手", "呼噜停不下来", "痒痒的 ♥"] },
+    black: { default: ["…还没摸够", "轻点，痒", "好吧，准你摸", "手法还行"] }
+  },
+  petEcstatic: {
+    white: { default: ["开心到起飞! ✨", "最喜欢你啦 ♥", "转个圈给你看"] },
+    black: { default: ["尾巴都翘起来啦", "才没有很爽…", "跳给你看!"] }
+  },
+  pickup: {
+    white: { default: ["呀! 飞起来啦", "喵呜~ 抱高高", "爪爪悬空啦!", "要去哪儿呀~"] },
+    black: { default: ["喂! 放我下来", "咪呜?!", "高处风好大…", "哼，轻点抱"] }
+  },
+  land: {
+    white: { default: ["稳稳落地 ✨", "这里好舒服~", "着陆!", "蹭蹭草地"] },
+    black: { default: ["哼，还行", "着陆…", "下次轻点放", "落地成功"] }
+  },
+  landNear: {
+    white: { default: ["咦，你也在呀", "一起玩嘛~", "借我靠一下"] },
+    black: { default: ["看我干嘛", "让一让啦", "…你踩着我了"] }
+  },
+  catch: {
+    white: { default: ["抓到了!", "扑中啦 ✨", "握在手心啦", "好玩!"] },
+    black: { default: ["哼哼~ 小意思", "还想跑?", "一口咬住", "接住啦"] }
+  },
+  bat: {
+    white: { default: ["啪! 弹走啦", "看我的!", "接球~", "嘿呀 ✨"] },
+    black: { default: ["弹回去了!", "再拍一次", "球球别跑", "哈! 打中"] }
+  },
+  curious: {
+    white: {
+      spring: ["喵? 有蝴蝶吗", "在叫我呀~", "要一起玩吗"],
+      summer: ["喵? 是萤火吗", "要玩吗~", "你在看星星呀"],
+      autumn: ["喵? 有落叶吗", "陪我玩嘛", "风把你吹来啦?"],
+      winter: ["喵? 下雪啦", "摸摸我嘛", "手好冷，借我暖暖"]
+    },
+    black: {
+      spring: ["咪? 干嘛", "别盯着我", "…有事吗"],
+      summer: ["…有事?", "看什么看", "别逗萤火虫"],
+      autumn: ["嗅嗅…什么味", "想摸就直说", "…看我这么久"],
+      winter: ["咪? 冷…", "靠过来点", "别用凉手碰我"]
+    }
+  },
+  summon: {
+    white: {
+      spring: ["来啦来啦~", "跑过来咯!", "等等我嘛"],
+      summer: ["来啦~", "萤火虫让让!", "这就到"],
+      autumn: ["踩到叶子啦~", "来啦!", "穿过落叶来了"],
+      winter: ["雪地好滑~", "马上到!", "脚好凉…来了"]
+    },
+    black: {
+      spring: ["叫什么叫", "哼，来了", "别催"],
+      summer: ["别催别催", "这就来", "…来了来了"],
+      autumn: ["树叶缠脚了", "…来了", "路上有刺果"],
+      winter: ["冷死了…来啦", "谁叫的", "…挪过来了"]
+    }
+  },
+  pairNuzzle: {
+    white: {
+      spring: ["闻到春天啦 ♥", "蹭蹭，香的", "你身上有花瓣"],
+      summer: ["萤火虫在看我们", "夏夜好甜~", "蹭一下就好"],
+      autumn: ["落叶的味道~", "贴贴 ♥", "你头上粘叶子啦"],
+      winter: ["耳朵好凉…", "靠着你暖", "一起挤挤"]
+    },
+    black: {
+      spring: ["…就蹭一下", "花香弄我一鼻子", "别把花粉蹭我身上"],
+      summer: ["萤火虫别照", "热，但还行", "就一会儿"],
+      autumn: ["叶子掉你头上了", "哼，靠一下", "你身上凉凉的"],
+      winter: ["挤挤更暖", "谁怕冷啦", "…再靠紧点"]
+    }
+  },
+  pairNap: {
+    white: {
+      spring: ["春日午睡…", "梦到小鱼干啦", "呼…好困"],
+      summer: ["夏夜打盹…", "萤火虫晚安", "呼…"],
+      autumn: ["落叶当被子~", "睡一会儿…", "风别吵我们"],
+      winter: ["挤在一起最暖", "冬眠一下下…", "雪声好催眠"]
+    },
+    black: {
+      spring: ["别吵…", "就眯一会儿", "…呼噜"],
+      summer: ["夏夜正好睡", "…呼噜", "别摇尾巴"],
+      autumn: ["叶子别落嘴里…", "困…", "…翻身"],
+      winter: ["毛压毛更暖", "谁先醒谁是猫…", "…呼"]
+    }
+  },
+  pairTag: {
+    white: { default: ["来追我呀!", "追不上咯~", "这边这边!", "抓不到我 ♥"] },
+    black: { default: ["别跑!", "抓到你就完啦", "站住!", "这次一定逮到你"] }
+  },
+  pairFollow: {
+    white: { default: ["等等我嘛~", "你去哪呀", "我也要跟着", "别丢下我"] },
+    black: { default: ["别走那么快", "跟着你", "…等等", "走慢点啦"] }
+  },
+  pairGroomLick: {
+    white: { default: ["给你舔舔毛~", "这里沾叶子啦", "别动，有灰"] },
+    black: { default: ["别动，有灰", "帮你理理毛", "毛乱了，忍住"] }
+  },
+  pairGroomRest: {
+    white: { default: ["呼噜…好酥服 ♥", "轻点…", "好舒服呀"] },
+    black: { default: ["…别舔乱的", "哼，勉强舒服", "轻点啦"] }
+  }
+};
 const WIND_LINES = {
   spring: ["花瓣飘过来啦 🌸", "好香的春风~"],
   summer: ["萤火虫亮啦 ✨", "晚风好凉快"],
@@ -165,6 +272,7 @@ function create(stage, opts) {
   let flowIntensity = 0;
   let dialGrabbed = false;
   let activeLure = null;
+  const summonMeet = { at: -99, count: 0 };
   const wandState = { active: false, x: 0, z: 0, trail: [] };
   const dragCat = { idx: -1, planeY: 0.55, offsetX: 0, offsetZ: 0, lastSparkAt: 0 };
   let onEventCb = null;
@@ -542,6 +650,77 @@ function create(stage, opts) {
     getGustBoost: () => gustBoost
   });
 
+  function say(idx, group, dur = 2.0) {
+    const byCat = LINES[group] && LINES[group][idx === 0 ? "white" : "black"];
+    if (!byCat) return;
+    const season = getSeasonName(lastT);
+    const pool = byCat[season] || byCat.default;
+    if (pool && pool.length) fx.addBubble(idx, pickRandom(pool), dur);
+  }
+
+  function pickPairKind() {
+    const winter = getSeasonName(lastT) === "winter";
+    const weights = {
+      nuzzle: 30,
+      groom: 20,
+      tag: winter ? 6 : 26,
+      nap: winter ? 30 : 8,
+      follow: 12
+    };
+    let total = 0;
+    for (const k in weights) total += weights[k];
+    let roll = Math.random() * total;
+    for (const k in weights) {
+      roll -= weights[k];
+      if (roll <= 0) return k;
+    }
+    return "nuzzle";
+  }
+
+  function startPairPlay(kind) {
+    if (!cats[0] || !cats[1]) return false;
+    if (cats[0].isDragged() || cats[1].isDragged() || cats[0].isAirborne() || cats[1].isAirborne()) return false;
+    const [wx, wy, wz] = cats[0].getWorldPos();
+    const [bx, by, bz] = cats[1].getWorldPos();
+    const mx = (wx + bx) * 0.5;
+    const mz = (wz + bz) * 0.5;
+    const my = Math.max(wy, by);
+
+    if (kind === "nuzzle") {
+      cats[0].nuzzleWith(bx);
+      cats[1].nuzzleWith(wx);
+      fx.addHearts(mx, my + 0.7, mz, 8, "warm");
+      say(0, "pairNuzzle", 2.3);
+      say(1, "pairNuzzle", 2.3);
+    } else if (kind === "nap") {
+      cats[0].napWith(bx);
+      cats[1].napWith(wx);
+      fx.addHearts(mx, my + 0.6, mz, 5, "warm");
+      say(0, "pairNap", 2.6);
+      say(1, "pairNap", 2.6);
+    } else if (kind === "groom") {
+      const licker = Math.random() < 0.5 ? 0 : 1;
+      cats[licker].groomWith(licker === 0 ? bx : wx, "lick");
+      cats[1 - licker].groomWith(licker === 0 ? wx : bx, "rest");
+      fx.addHearts(mx, my + 0.55, mz, 4, "warm");
+      say(licker, "pairGroomLick", 2.2);
+      say(1 - licker, "pairGroomRest", 2.4);
+    } else if (kind === "tag") {
+      const r = Math.max(0.85, Math.min(1.5, Math.hypot(wx - bx, wz - bz) * 0.5 + 0.55));
+      cats[0].tagAround(mx, mz, r, 1);
+      cats[1].tagAround(mx, mz, r, -1);
+      say(0, "pairTag", 1.8);
+      say(1, "pairTag", 2.0);
+    } else if (kind === "follow") {
+      const follower = Math.random() < 0.5 ? 0 : 1;
+      cats[follower].followWith(5.2);
+      say(follower, "pairFollow", 2.2);
+    } else {
+      return false;
+    }
+    return kind;
+  }
+
   function screenRay(nx, ny) {
     camera.updateMatrixWorld();
     const origin = camera.position;
@@ -660,25 +839,23 @@ function create(stage, opts) {
     const res = cat.pet(lastAnimT);
     fx.addHearts(res.x, res.y, res.z, res.ecstatic ? 12 : 6, idx === 0 ? "warm" : "blue");
     fx.addRipple(res.x, res.y - 0.5, res.z, idx === 0 ? "rgba(255,212,158,1)" : "rgba(156,204,255,1)", 40);
-    fx.addBubble(
-      idx,
-      res.ecstatic ? "开心起飞! ✨" : pickRandom(idx === 0 ? WHITE_PET_LINES : BLACK_PET_LINES),
-      2.1
-    );
+    say(idx, res.ecstatic ? "petEcstatic" : res.combo >= 2 ? "petMore" : "petSoft", 2.1);
     triggerBurst(res.x, res.z, res.ecstatic ? 1.15 : 0.65);
 
     const other = cats[1 - idx];
     const [ox, oy, oz] = other.getWorldPos();
     const d = Math.hypot(ox - res.x, oz - res.z);
-    let twinCuddle = false;
-    if (d < 1.5 && !res.ecstatic && !other.isAirborne() && !other.isDragged()) {
-      cat.cuddleWith(ox, 3.4);
-      other.cuddleWith(res.x, 3.4);
-      fx.addHearts((res.x + ox) * 0.5, Math.max(res.y, oy + 0.65), (res.z + oz) * 0.5, 11, "warm");
-      fx.addBubble(1 - idx, "贴贴 ♥", 2.4);
-      twinCuddle = true;
+    let pairKind = null;
+    if (d < 2.2 && !other.isAirborne() && !other.isDragged()) {
+      if (res.ecstatic) {
+        // 撸到起飞时顺手邀请另一只一起追逐
+        pairKind = startPairPlay(Math.random() < 0.7 ? "tag" : "nuzzle");
+      } else if (d < 1.5) {
+        pairKind = startPairPlay(Math.random() < 0.55 ? "groom" : "nuzzle");
+        if (pairKind) fx.addHearts((res.x + ox) * 0.5, Math.max(res.y, oy + 0.65), (res.z + oz) * 0.5, 11, "warm");
+      }
     }
-    return { ...res, twinCuddle };
+    return { ...res, twinCuddle: !!pairKind, pairKind };
   }
 
   function startDragCat(idx, nx, ny) {
@@ -707,7 +884,7 @@ function create(stage, opts) {
     hover.hitType = "cat";
     hover.catIndex = idx;
     fx.addRipple(cx, gy + 0.08, cz, idx === 0 ? "rgba(255,222,158,0.95)" : "rgba(156,204,255,0.95)", 38);
-    fx.addBubble(idx, pickRandom(idx === 0 ? WHITE_PICKUP_LINES : BLACK_PICKUP_LINES), 1.85);
+    say(idx, "pickup", 1.85);
     triggerBurst(cx, cz, 0.45);
     return true;
   }
@@ -792,8 +969,8 @@ function create(stage, opts) {
     const gy = catSurface(cx, cz, lastT);
     cats[0].summonTo(cx - 0.42, cz + 0.06);
     cats[1].summonTo(cx + 0.42, cz - 0.06);
-    fx.addBubble(0, pickRandom(SUMMON_LINES), 1.9);
-    fx.addBubble(1, pickRandom(SUMMON_LINES), 1.9);
+    say(0, "summon", 1.9);
+    say(1, "summon", 1.9);
     fx.addRipple(cx, gy + 0.08, cz, "rgba(255,204,224,1)", 56);
     fx.addHearts(cx, gy + 0.5, cz, 6, "warm");
     triggerBurst(cx, cz, 0.85);
@@ -1308,7 +1485,7 @@ function create(stage, opts) {
             batLure(x, z);
             fx.spawnSeasonal(x, gy + 0.3, z, 10, 0.45, effectiveT);
             fx.addRipple(x, gy + 0.1, z, white ? "rgba(255,220,162,1)" : "rgba(156,204,255,1)", 42);
-            fx.addBubble(idx, pickRandom(BAT_LINES), 1.4);
+            say(idx, "bat", 1.4);
             triggerBurst(x, z, 0.72);
             if (onEventCb) onEventCb("bounce", idx);
             return "bat";
@@ -1317,26 +1494,35 @@ function create(stage, opts) {
           fx.addHearts(x, gy + 0.6, z, 8, white ? "warm" : "blue");
           fx.spawnSeasonal(x, gy + 0.35, z, 20, 0.75, effectiveT);
           fx.addRipple(x, gy + 0.1, z, "rgba(255,212,158,1)", 52);
-          fx.addBubble(idx, pickRandom(CATCH_LINES), 1.9);
+          say(idx, "catch", 1.9);
           triggerBurst(x, z, 0.9);
+          const other = cats[1 - idx];
+          const [ox, , oz] = other.getWorldPos();
+          if (Math.hypot(ox - x, oz - z) < 1.6 && Math.random() < 0.6) startPairPlay("nuzzle");
           if (onEventCb) onEventCb("catch", idx);
           return "catch";
         },
         onCurious(white) {
-          fx.addBubble(white ? 0 : 1, pickRandom(CURIOUS_LINES), 1.7);
+          say(white ? 0 : 1, "curious", 1.7);
         },
         onSpontaneousCuddle() {
           if (cats[0].isAirborne() || cats[1].isAirborne() || cats[0].isDragged() || cats[1].isDragged()) return;
-          const [wx, wy, wz] = cats[0].getWorldPos();
-          const [bx, by, bz] = cats[1].getWorldPos();
-          cats[0].cuddleWith(bx, 3.0);
-          cats[1].cuddleWith(wx, 3.0);
-          fx.addHearts((wx + bx) * 0.5, Math.max(wy, by) + 0.68, (wz + bz) * 0.5, 7, "warm");
-          fx.addBubble(0, "贴贴 ♥", 2.0);
+          startPairPlay(pickPairKind());
         },
         onSummonArrive(white, x, z) {
           const gy = catSurface(x, z, effectiveT);
           fx.addHearts(x, gy + 0.6, z, 4, white ? "warm" : "blue");
+          if (lastAnimT - summonMeet.at < 1.1) summonMeet.count += 1;
+          else summonMeet.count = 1;
+          summonMeet.at = lastAnimT;
+          if (summonMeet.count >= 2) {
+            summonMeet.count = 0;
+            startPairPlay("nuzzle");
+          }
+        },
+        onPairDone(white) {
+          const [x, , z] = cats[white ? 0 : 1].getWorldPos();
+          triggerBurst(x, z, 0.45);
         },
         onLand(x, z) {
           triggerBurst(x, z, 0.55);
@@ -1353,13 +1539,13 @@ function create(stage, opts) {
           const d = Math.hypot(ox - x, oz - z);
           const twinCuddle = d < 1.35 && !other.isAirborne() && !other.isDragged();
           if (twinCuddle) {
-            cats[idx].cuddleWith(ox, 3.4);
-            other.cuddleWith(x, 3.4);
+            cats[idx].nuzzleWith(ox);
+            other.nuzzleWith(x);
             fx.addHearts((x + ox) * 0.5, Math.max(gy, oy) + 0.7, (z + oz) * 0.5, 11, "warm");
-            fx.addBubble(idx, "贴贴 ♥", 2.3);
-            fx.addBubble(1 - idx, "贴贴 ♥", 2.3);
+            say(idx, "pairNuzzle", 2.3);
+            say(1 - idx, "pairNuzzle", 2.3);
           } else {
-            fx.addBubble(idx, pickRandom(CAT_LAND_LINES), 1.6);
+            say(idx, d < 2.4 ? "landNear" : "land", 1.7);
           }
           if (onEventCb) onEventCb("cat_land", { idx, twinCuddle });
         }

@@ -4,8 +4,8 @@ import { canvasTex } from "../engine/gl.js";
 var CW = 192;
 var CH = 128;
 var GROUND = 112;
-var FRAMES = { walk: 8, run: 6, sit: 6, crouch: 6, leap: 1, cuddle: 6, dangle: 6 };
-var RATE = { walk: 1.7, run: 3.1, sit: 0.45, crouch: 1.3, leap: 1, cuddle: 0.35, dangle: 1.9 };
+var FRAMES = { walk: 8, run: 6, sit: 6, crouch: 6, leap: 1, cuddle: 6, dangle: 6, groom: 6 };
+var RATE = { walk: 1.7, run: 3.1, sit: 0.45, crouch: 1.3, leap: 1, cuddle: 0.35, dangle: 1.9, groom: 0.55 };
 export const HEART = { t0: 25.3, t1: 27.1, x: 1.88, z: 3.38, k: 1.8 / 32, stretch: 1.8, widen: 0 };
 // 双猫最终依偎点：爱心 z 向几何中心，精灵立姿会把猫身上移，屏幕上看正好落在爱心中间
 export const HEART_CENTER = { x: HEART.x, z: 4.0 };
@@ -148,6 +148,19 @@ function pose(action, ph) {
       ear: 0.5,
       legs: [leg(104, 104, 113, GROUND, false), leg(62 + w, 99, 70, GROUND, false), leg(108, 104, 118, GROUND, true), leg(58 + w, 100, 66, GROUND, true)],
       tail: [54 + w, 96, 40, 96, 30, 98 + 8 * s, 18, 92 + 10 * s]
+    };
+  }
+  if (action === "groom") {
+    const dip = 1.7 * (0.5 - 0.5 * Math.cos(ph));
+    return {
+      body: [84, 92, 20, 23, -0.34],
+      haunch: [76, 101, 19],
+      head: [95 + 2 * dip, 76 + dip, 20],
+      ear: 0.2,
+      legs: [leg(90, 93, 92, GROUND, false), leg(97, 93, 100, GROUND, true)],
+      tail: [62, 106, 54, 116, 92, 118, 116, 110 - 4 * s],
+      tailLow: true,
+      closed: true
     };
   }
   if (action === "dangle") {
@@ -352,6 +365,7 @@ export function makeCat(scene, white, surfaceHeight) {
     roamGoal: [init.x, init.z], roamPhase: "sit", roamTimer: 1.5 + (white ? 0 : 1.2),
     summonGoal: [init.x, init.z],
     dragTarget: [init.x, init.z],
+    groomRole: "rest", tagC: [0, 0], tagR: 1, tagAng: 0, tagDir: 1, tagSpd: 2.4,
     vx: 0, vz: 0, vAir: 0, swing: 0, swingV: 0, pickupBoost: 0, landSquash: 0
   };
   let lastAnimT = 0;
@@ -371,27 +385,65 @@ export function makeCat(scene, white, surfaceHeight) {
     white,
     pet(nowAnim) {
       st.petCombo = nowAnim - st.lastPetAt < 2.6 ? st.petCombo + 1 : 1;
+      const combo = st.petCombo;
       st.lastPetAt = nowAnim;
       st.blend = 1;
       if (st.petCombo >= 3) {
         st.petCombo = 0;
         const hopX = st.x + st.face * 0.28;
         startLeap(hopX, st.z, 0.62, 0.52);
-        return { x: cat.position.x, y: cat.position.y + 0.65, z: cat.position.z, ecstatic: true };
+        return { x: cat.position.x, y: cat.position.y + 0.65, z: cat.position.z, ecstatic: true, combo };
       }
       st.mode = "pet";
       st.timer = 1.9;
       st.action = "cuddle";
       st.lean = 0.75;
-      return { x: cat.position.x, y: cat.position.y + 0.65, z: cat.position.z, ecstatic: false };
+      return { x: cat.position.x, y: cat.position.y + 0.65, z: cat.position.z, ecstatic: false, combo };
     },
-    cuddleWith(otherX, dur = 3.6) {
+    nuzzleWith(otherX, dur = 2.9) {
       if (st.mode === "drag" || st.mode === "drop") return;
-      st.mode = "cuddle_pair";
+      st.mode = "pair_nuzzle";
       st.timer = dur;
       st.face = otherX >= st.x ? 1 : -1;
       st.action = "cuddle";
-      st.lean = 0.9;
+      st.blend = 1;
+      st.lastPairAt = lastAnimT;
+    },
+    napWith(otherX, dur = 5.5) {
+      if (st.mode === "drag" || st.mode === "drop") return;
+      st.mode = "pair_nap";
+      st.timer = dur;
+      st.face = otherX >= st.x ? 1 : -1;
+      st.action = "cuddle";
+      st.blend = 1;
+      st.lastPairAt = lastAnimT;
+    },
+    groomWith(otherX, role = "lick", dur = 3.8) {
+      if (st.mode === "drag" || st.mode === "drop") return;
+      st.mode = "pair_groom";
+      st.timer = dur;
+      st.groomRole = role;
+      st.face = otherX >= st.x ? 1 : -1;
+      st.action = role === "lick" ? "groom" : "sit";
+      st.blend = 1;
+      st.lastPairAt = lastAnimT;
+    },
+    tagAround(cx, cz, radius = 1.2, dir = 1, dur = 4.2) {
+      if (st.mode === "drag" || st.mode === "drop") return;
+      st.mode = "pair_tag";
+      st.timer = dur;
+      st.tagC = [cx, cz];
+      st.tagR = radius;
+      st.tagAng = Math.atan2(st.z - cz, st.x - cx);
+      st.tagDir = dir;
+      st.tagSpd = 2.35 + Math.random() * 0.35;
+      st.blend = 1;
+      st.lastPairAt = lastAnimT;
+    },
+    followWith(dur = 5) {
+      if (st.mode === "drag" || st.mode === "drop") return;
+      st.mode = "follow";
+      st.timer = dur;
       st.blend = 1;
       st.lastPairAt = lastAnimT;
     },
@@ -442,7 +494,7 @@ export function makeCat(scene, white, surfaceHeight) {
       return st.mode === "drag";
     },
     reactWind() {
-      if (st.mode === "drag" || st.mode === "drop" || st.mode === "pet" || st.mode === "cuddle_pair" || st.mode === "pounce") return;
+      if (st.mode === "drag" || st.mode === "drop" || st.mode === "pet" || st.mode === "pair_nuzzle" || st.mode === "pair_nap" || st.mode === "pair_groom" || st.mode === "pair_tag" || st.mode === "follow" || st.mode === "pounce") return;
       if (Math.random() < 0.55) {
         const hopX = st.x + (Math.random() - 0.5) * 0.45;
         const hopZ = st.z + (Math.random() - 0.5) * 0.35;
@@ -546,6 +598,11 @@ export function makeCat(scene, white, surfaceHeight) {
       if (finaleNear && (st.mode === "roam" || st.mode === "celebrate")) {
         st.mode = "script";
       }
+      if (heartFinale && (st.mode === "pair_nuzzle" || st.mode === "pair_nap" || st.mode === "pair_groom" || st.mode === "pair_tag" || st.mode === "follow")) {
+        st.mode = "roam";
+        st.lean = 0;
+        st.air = 0;
+      }
       if (locked && heartFinale && !target && st.mode === "roam") {
         st.mode = "heart_cuddle";
       }
@@ -626,12 +683,78 @@ export function makeCat(scene, white, surfaceHeight) {
         squashY = 1 - bounce * 0.04;
         rot = -st.face * 0.11 * st.lean + Math.sin(animT * 26) * 0.025 * Math.min(1, st.timer);
         if (st.timer <= 0) st.mode = idleMode;
-      } else if (st.mode === "cuddle_pair") {
+      } else if (st.mode === "pair_nuzzle") {
         st.timer -= stepDt;
         st.action = "cuddle";
         st.air = 0;
-        st.lean = 0.95;
-        rot = -st.face * 0.14;
+        const bump = Math.max(0, Math.sin(animT * 3.4 + seed * 5));
+        st.lean = 0.3 + bump * 0.55;
+        rot = -st.face * 0.11 * st.lean;
+        squashX = 1 + bump * 0.02;
+        if (st.timer <= 0) st.mode = idleMode;
+      } else if (st.mode === "pair_nap") {
+        st.timer -= stepDt;
+        st.action = "cuddle";
+        st.air = 0;
+        const breath = 0.5 + 0.5 * Math.sin(animT * 1.5 + seed * 4);
+        st.lean = 0.34;
+        rot = -st.face * 0.17;
+        squashY = 1 - breath * 0.022;
+        if (st.timer <= 0) st.mode = idleMode;
+      } else if (st.mode === "pair_groom") {
+        st.timer -= stepDt;
+        st.air = 0;
+        if (st.groomRole === "lick") {
+          st.action = "groom";
+          rot = -st.face * 0.04;
+        } else {
+          st.action = "sit";
+          st.lean = 0.24;
+          rot = -st.face * 0.06;
+        }
+        if (st.timer <= 0) st.mode = idleMode;
+      } else if (st.mode === "pair_tag") {
+        st.timer -= stepDt;
+        st.tagAng += st.tagDir * st.tagSpd * stepDt;
+        const px = st.tagC[0] + Math.cos(st.tagAng) * st.tagR;
+        const pz = st.tagC[1] + Math.sin(st.tagAng) * st.tagR;
+        const [nx, nz] = clampToDial(px, pz);
+        st.x = nx;
+        st.z = nz;
+        const tangentX = -Math.sin(st.tagAng) * st.tagDir;
+        st.face = tangentX >= 0 ? 1 : -1;
+        const hop = (st.timer % 1.7);
+        const inHop = hop < 0.45;
+        st.air = inHop ? 0.26 * Math.sin((hop / 0.45) * Math.PI) : 0;
+        st.action = st.air > 0.02 ? "leap" : "run";
+        if (st.timer <= 0) {
+          st.mode = "celebrate";
+          st.timer = 0.6;
+          st.air = 0;
+          st.action = "sit";
+          if (env && env.onPairDone) env.onPairDone(white, "tag");
+        }
+      } else if (st.mode === "follow") {
+        st.timer -= stepDt;
+        const other = env && env.otherPos;
+        if (other) {
+          const dx = other[0] - st.x, dz = other[1] - st.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > 0.95) {
+            const spd = dist > 1.8 ? 2.5 : 1.55;
+            const mv = Math.min(dist - 0.9, spd * stepDt);
+            const [nx, nz] = stepOnDial(st.x, st.z, other[0], other[1], mv);
+            st.x = nx;
+            st.z = nz;
+            st.face = dx >= 0 ? 1 : -1;
+            st.action = dist > 1.7 ? "run" : "walk";
+            st.air = 0;
+          } else {
+            st.face = dx >= 0 ? 1 : -1;
+            st.action = "sit";
+            st.air = 0;
+          }
+        }
         if (st.timer <= 0) st.mode = idleMode;
       } else if (st.mode === "pounce") {
         st.leapT += stepDt / st.leapDur;

@@ -686,7 +686,7 @@ export function startApp(subject = seasonsSubject) {
         if (payload?.twinCuddle) {
           sfx.pet(payload.idx === 0, false);
           hud.bumpStats(2, 0);
-          hud.toast("💕 把小白和小黑放到一起贴贴啦！", 2400);
+          hud.toast("💕 把小白和小黑放到一起，它们凑头蹭了起来！", 2400);
           triggerSeasonFlow();
         }
       }

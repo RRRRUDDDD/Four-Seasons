@@ -347,7 +347,14 @@ export function bindPointerController({
       const res = sceneInst.petCat(catIndex);
       sfx.pet(catIndex === 0, !!(res && res.ecstatic));
       onBumpStats(res && res.twinCuddle ? 2 : 1, 0);
-      if (res && res.twinCuddle) onToast("💕 小白和小黑凑在一起贴贴了！", 2400);
+      if (res && res.twinCuddle) {
+        const pairToast = {
+          nuzzle: "💕 小白和小黑凑过来蹭蹭头了！",
+          groom: "🫧 一只趴下，另一只帮它舔起了毛",
+          tag: "🐾 小白和小黑绕着圈追起来了！"
+        };
+        onToast(pairToast[res.pairKind] || "💕 小白和小黑凑到一起互动了！", 2400);
+      }
       onInteract?.("cat");
     } else if (hit.type === "butterfly") {
       sceneInst.pokeButterfly(hit.butterflyIndex);
