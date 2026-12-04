@@ -8,9 +8,8 @@ const CURSOR_LABELS = {
   butterfly: "🦋 轻点惊起蝴蝶",
   lantern: "🏮 轻点点亮星愿"
 };
-// 中心水潭的悬停提示由场景按季节给出（水潭 / 温泉），后面拼上切季是否已解锁
+// 中心水潭的悬停提示由场景按季节给出（水潭 / 温泉），解锁切季后再拼上轻点提示
 const HUB_UNLOCKED_SUFFIX = " · 轻点切下一季";
-const HUB_LOCKED_SUFFIX = " · 🔒 走完一轮四季后可切季";
 
 export function bindPointerController({
   canvas,
@@ -70,9 +69,9 @@ export function bindPointerController({
     const label = hidden || !hit
       ? null
       : pondHint
-        ? pondHint + (getState().hubUnlocked ? HUB_UNLOCKED_SUFFIX : HUB_LOCKED_SUFFIX)
+        ? pondHint + (getState().hubUnlocked ? HUB_UNLOCKED_SUFFIX : "")
         : key === "hub" && !getState().hubUnlocked
-          ? HUB_LOCKED_SUFFIX.trim()
+          ? null
           : CURSOR_LABELS[key] || null;
     if (!label) {
       cursorTag.classList.remove("show");

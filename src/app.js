@@ -354,7 +354,6 @@ export function startApp(subject = seasonsSubject) {
   function advanceSeason() {
     if (!firstCycleDone) {
       scene.inst.refuseHubTap?.();
-      hud.toast("🔒 走完首个四季轮回（春 → 夏 → 秋 → 冬 → 春）后，才能轻点一键切季", 3000);
       return;
     }
     const cur = liveWrap && liveWrap.thaw >= 0.6 ? "spring" : scene.inst.getSeasonName(timelineT);
