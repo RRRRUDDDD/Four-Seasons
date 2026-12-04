@@ -7,6 +7,8 @@ var GROUND = 112;
 var FRAMES = { walk: 8, run: 6, sit: 6, crouch: 6, leap: 1, cuddle: 6, dangle: 6 };
 var RATE = { walk: 1.7, run: 3.1, sit: 0.45, crouch: 1.3, leap: 1, cuddle: 0.35, dangle: 1.9 };
 export const HEART = { t0: 25.3, t1: 27.1, x: 1.88, z: 3.38, k: 1.8 / 32, stretch: 1.8, widen: 0 };
+// 双猫最终依偎点：爱心 z 向几何中心，精灵立姿会把猫身上移，屏幕上看正好落在爱心中间
+export const HEART_CENTER = { x: HEART.x, z: 4.0 };
 function heartRaw(a) {
   const y = 13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a);
   const z = HEART.z - y * HEART.k * HEART.stretch;
@@ -71,8 +73,7 @@ export function catState(white, t) {
   const [t0, t1, action, x0, z0, x1, z1, o = {}] = seg;
   const u = Math.min(1, Math.max(0, (t - t0) / (t1 - t0)));
   if (action === "heart" || action === "cuddle") {
-    const [hx, hz] = heartPoint(1, o.side);
-    const fx = hx + o.side * 0.34, fz = hz - 0.34;
+    const fx = HEART_CENTER.x + o.side * 0.34, fz = HEART_CENTER.z;
     if (action === "heart") {
       const k2 = smooth(u);
       return { action: "walk", u, t0, face: fx >= x0 ? 1 : -1, air: 0, x: x0 + (fx - x0) * k2, z: z0 + (fz - z0) * k2, lean: 0 };
@@ -725,9 +726,8 @@ export function makeCat(scene, white, surfaceHeight) {
         st.mode = "heart_cuddle";
         st.blend = 1;
         const side = white ? -1 : 1;
-        const [hx, hz] = heartPoint(1, side);
-        const gx = hx + side * (0.34 - 0.09);
-        const gz = hz - 0.34;
+        const gx = HEART_CENTER.x + side * (0.34 - 0.09);
+        const gz = HEART_CENTER.z;
         const dx = gx - st.x, dz = gz - st.z;
         const dist = Math.hypot(dx, dz);
         if (dist > 0.06) {
